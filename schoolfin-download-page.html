@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SchoolFin – School Finance Management System | Download</title>
+  <meta name="description" content="Download SchoolFin – an offline-first school finance management system. Manage student fees, payroll, and parent communication from any device." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- IntaSend M-Pesa Payment SDK -->
+  <script src="https://unpkg.com/intasend-inlinejs-sdk@3.0.3/build/intasend-inline.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --primary: #6366f1;
+      --primary-dark: #4f46e5;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --bg: #090a10;
+      --surface: #0f1117;
+      --border: rgba(255,255,255,0.07);
+      --text: #f1f5f9;
+      --muted: #64748b;
+      --secondary: #94a3b8;
+    }
+
+    body {
+      font-family: 'Outfit', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    /* NAV */
+    nav {
+      position: sticky; top: 0; z-index: 100;
+      padding: 1rem 2rem;
+      background: rgba(9,10,16,0.85);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .nav-logo { display: flex; align-items: center; gap: 0.75rem; font-size: 1.25rem; font-weight: 700; }
+    .logo-icon {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: linear-gradient(135deg, #6366f1, #818cf8);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 1.1rem; color: #fff;
+    }
+    .nav-cta {
+      background: linear-gradient(135deg, #6366f1, #818cf8);
+      color: #fff; border: none; padding: 0.5rem 1.25rem;
+      border-radius: 8px; font-family: 'Outfit', sans-serif;
+      font-weight: 600; font-size: 0.9rem; cursor: pointer;
+      text-decoration: none; transition: opacity 0.2s;
+    }
+    .nav-cta:hover { opacity: 0.85; }
+
+    /* HERO */
+    .hero {
+      text-align: center;
+      padding: 6rem 2rem 4rem;
+      background: radial-gradient(ellipse at 50% 0%, rgba(99,102,241,0.12) 0%, transparent 70%);
+    }
+    .badge-pill {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.3);
+      color: #818cf8; padding: 0.3rem 0.9rem; border-radius: 999px;
+      font-size: 0.8rem; font-weight: 600; margin-bottom: 1.5rem;
+    }
+    .hero h1 {
+      font-size: clamp(2.2rem, 5vw, 3.5rem);
+      font-weight: 800; line-height: 1.1;
+      margin-bottom: 1.25rem;
+      background: linear-gradient(135deg, #f1f5f9 40%, #818cf8);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero p {
+      font-size: 1.1rem; color: var(--secondary);
+      max-width: 600px; margin: 0 auto 2.5rem;
+    }
+    .hero-buttons { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; }
+    .btn-primary-lg {
+      background: linear-gradient(135deg, #6366f1, #818cf8);
+      color: #fff; border: none; padding: 0.9rem 2rem;
+      border-radius: 10px; font-family: 'Outfit', sans-serif;
+      font-weight: 700; font-size: 1rem; cursor: pointer;
+      box-shadow: 0 8px 24px rgba(99,102,241,0.35);
+      transition: all 0.2s; text-decoration: none; display: inline-block;
+    }
+    .btn-primary-lg:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(99,102,241,0.45); }
+    .btn-outline-lg {
+      background: transparent; color: var(--text);
+      border: 1px solid var(--border); padding: 0.9rem 2rem;
+      border-radius: 10px; font-family: 'Outfit', sans-serif;
+      font-weight: 600; font-size: 1rem; cursor: pointer;
+      transition: border-color 0.2s; text-decoration: none; display: inline-block;
+    }
+    .btn-outline-lg:hover { border-color: #6366f1; }
+
+    /* STATS STRIP */
+    .stats-strip {
+      display: flex; justify-content: center; flex-wrap: wrap;
+      gap: 3rem; padding: 2.5rem 2rem;
+      border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+      background: rgba(255,255,255,0.01);
+    }
+    .stat { text-align: center; }
+    .stat-num { font-size: 2rem; font-weight: 800; color: #818cf8; }
+    .stat-label { font-size: 0.82rem; color: var(--muted); }
+
+    /* FEATURES */
+    .section { padding: 5rem 2rem; max-width: 1100px; margin: 0 auto; }
+    .section-label { font-size: 0.78rem; font-weight: 700; color: #818cf8; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 0.5rem; }
+    .section-title { font-size: clamp(1.6rem, 3vw, 2.2rem); font-weight: 800; margin-bottom: 0.75rem; }
+    .section-sub { color: var(--secondary); font-size: 1rem; max-width: 560px; }
+
+    .features-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1.5rem; margin-top: 3rem;
+    }
+    .feature-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 1.75rem;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .feature-card:hover { border-color: rgba(99,102,241,0.3); transform: translateY(-3px); }
+    .feature-icon {
+      width: 44px; height: 44px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.4rem; margin-bottom: 1rem;
+    }
+    .feature-card h3 { font-size: 1rem; font-weight: 700; margin-bottom: 0.4rem; }
+    .feature-card p { font-size: 0.85rem; color: var(--secondary); line-height: 1.5; }
+
+    /* PRICING */
+    .pricing-wrapper {
+      max-width: 480px; margin: 0 auto; padding: 5rem 2rem;
+      text-align: center;
+    }
+    .price-card {
+      background: var(--surface);
+      border: 1px solid rgba(99,102,241,0.4);
+      border-radius: 20px; padding: 2.5rem 2rem;
+      box-shadow: 0 0 60px rgba(99,102,241,0.1);
+    }
+    .price-tag { font-size: 3rem; font-weight: 800; color: var(--text); }
+    .price-currency { font-size: 1.5rem; vertical-align: super; color: #818cf8; }
+    .price-period { font-size: 0.9rem; color: var(--muted); margin-top: 0.25rem; }
+    .price-features { list-style: none; margin: 1.75rem 0; text-align: left; display: flex; flex-direction: column; gap: 0.65rem; }
+    .price-features li { display: flex; align-items: center; gap: 0.6rem; font-size: 0.9rem; color: var(--secondary); }
+    .check { color: var(--success); font-size: 1rem; }
+
+    /* PAYMENT SECTION */
+    #payment-section { padding: 2rem 2rem 1rem; }
+    .pay-btn {
+      width: 100%; padding: 1rem; border: none; border-radius: 12px;
+      background: linear-gradient(135deg, #10b981, #34d399);
+      color: #fff; font-family: 'Outfit', sans-serif;
+      font-weight: 700; font-size: 1.05rem; cursor: pointer;
+      box-shadow: 0 8px 20px rgba(16,185,129,0.3);
+      transition: all 0.2s; display: flex; align-items: center;
+      justify-content: center; gap: 0.5rem;
+    }
+    .pay-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(16,185,129,0.4); }
+    .pay-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* SUCCESS DOWNLOAD */
+    #download-section {
+      display: none; padding: 1.5rem;
+      background: rgba(16,185,129,0.07);
+      border: 1px solid rgba(16,185,129,0.25);
+      border-radius: 14px; margin-top: 1rem;
+      text-align: center;
+    }
+    #download-section h3 { color: #34d399; font-size: 1.1rem; margin-bottom: 0.5rem; }
+    #download-section p { color: var(--secondary); font-size: 0.85rem; margin-bottom: 1rem; }
+    .download-btn {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      background: linear-gradient(135deg, #6366f1, #818cf8);
+      color: #fff; padding: 0.8rem 2rem; border-radius: 10px;
+      font-family: 'Outfit', sans-serif; font-weight: 700;
+      font-size: 0.95rem; text-decoration: none;
+      box-shadow: 0 6px 16px rgba(99,102,241,0.3);
+      transition: all 0.2s;
+    }
+    .download-btn:hover { transform: translateY(-2px); }
+
+    /* FOOTER */
+    footer {
+      border-top: 1px solid var(--border); padding: 2rem;
+      text-align: center; color: var(--muted); font-size: 0.8rem;
+    }
+
+    /* STATUS MESSAGES */
+    .status-msg {
+      margin-top: 0.75rem; padding: 0.6rem 1rem; border-radius: 8px;
+      font-size: 0.82rem; font-weight: 500;
+    }
+    .status-info { background: rgba(99,102,241,0.1); color: #818cf8; border: 1px solid rgba(99,102,241,0.2); }
+    .status-error { background: rgba(239,68,68,0.1); color: #f87171; border: 1px solid rgba(239,68,68,0.2); }
+
+    @media (max-width: 600px) {
+      .stats-strip { gap: 1.5rem; }
+      nav { padding: 0.75rem 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- NAV -->
+  <nav>
+    <div class="nav-logo">
+      <div class="logo-icon">S</div>
+      SchoolFin
+    </div>
+    <a class="nav-cta" href="#pricing">Download — KSh 1,000</a>
+  </nav>
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="badge-pill">🇰🇪 &nbsp; Built for Kenyan Schools</div>
+    <h1>Manage Your School Finances<br />Without the Complexity</h1>
+    <p>SchoolFin is an offline-first finance management system. Collect fees, manage payroll, track expenses, and communicate with parents — all from your browser, even without internet.</p>
+    <div class="hero-buttons">
+      <a href="#pricing" class="btn-primary-lg">⬇ Download Now — KSh 1,000</a>
+      <a href="#features" class="btn-outline-lg">See Features</a>
+    </div>
+  </section>
+
+  <!-- STATS STRIP -->
+  <div class="stats-strip">
+    <div class="stat"><div class="stat-num">11</div><div class="stat-label">Supported Grades (PP1–Grade 8)</div></div>
+    <div class="stat"><div class="stat-num">100%</div><div class="stat-label">Offline Capable</div></div>
+    <div class="stat"><div class="stat-num">0</div><div class="stat-label">Monthly Fees</div></div>
+    <div class="stat"><div class="stat-num">1×</div><div class="stat-label">One-Time Payment</div></div>
+  </div>
+
+  <!-- FEATURES -->
+  <section class="section" id="features">
+    <div class="section-label">Features</div>
+    <h2 class="section-title">Everything a school needs,<br />in one dashboard</h2>
+    <p class="section-sub">From collecting fees to paying teachers, SchoolFin handles the full financial lifecycle of your school.</p>
+
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="feature-icon" style="background:rgba(99,102,241,0.12);">💰</div>
+        <h3>Student Fee Collection</h3>
+        <p>Register students, assign fee structures per grade, record payments, and generate PDF receipts instantly.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:rgba(16,185,129,0.12);">🧾</div>
+        <h3>Fee Structures</h3>
+        <p>Set itemized charges (tuition, meals, transport) for each grade from PP1 to Grade 8 independently.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:rgba(245,158,11,0.12);">👩‍🏫</div>
+        <h3>Staff & Payroll</h3>
+        <p>Manage staff contracts, record M-Pesa or bank salary payments, track partial payments per period.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:rgba(239,68,68,0.12);">📊</div>
+        <h3>Financial Reports</h3>
+        <p>Export fee targets, debtors lists, payroll logs, and daily cash summaries to PDF, Excel, or CSV.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:rgba(6,182,212,0.12);">📲</div>
+        <h3>Parent Communication</h3>
+        <p>Broadcast announcements to all parents or select specific parents. Export bulk SMS files for any provider.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:rgba(99,102,241,0.12);">📴</div>
+        <h3>Fully Offline</h3>
+        <p>Works without internet after first visit. Install it on any device as a standalone app — no app store needed.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:rgba(16,185,129,0.12);">🔒</div>
+        <h3>Secure & Private</h3>
+        <p>All data stays on your school's device. Nothing is sent to any server. SHA-256 encrypted passwords.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:rgba(245,158,11,0.12);">🔄</div>
+        <h3>Online Updates</h3>
+        <p>Check for and install system updates directly from the Settings panel whenever you're connected.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:rgba(239,68,68,0.12);">📋</div>
+        <h3>Audit Trail</h3>
+        <p>Every action (payments, logins, edits) is logged automatically with timestamps and user attribution.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- PRICING -->
+  <section id="pricing">
+    <div class="pricing-wrapper">
+      <div class="section-label" style="text-align:center;">Simple Pricing</div>
+      <h2 class="section-title">One payment, yours forever</h2>
+      <br/>
+      <div class="price-card">
+        <div class="price-tag">
+          <span class="price-currency">KSh</span>1,000
+        </div>
+        <div class="price-period">One-time payment — no subscriptions</div>
+
+        <ul class="price-features">
+          <li><span class="check">✔</span> Full SchoolFin system download</li>
+          <li><span class="check">✔</span> Installs on any device (Windows, Mac, Android, iOS)</li>
+          <li><span class="check">✔</span> Works 100% offline after install</li>
+          <li><span class="check">✔</span> All future updates via built-in updater</li>
+          <li><span class="check">✔</span> Unlimited students and staff records</li>
+          <li><span class="check">✔</span> PDF receipts and Excel exports</li>
+          <li><span class="check">✔</span> No monthly fees, ever</li>
+        </ul>
+
+        <!-- PAYMENT SECTION -->
+        <div id="payment-section">
+          <div style="margin-bottom:1rem;">
+            <label style="display:block; font-size:0.82rem; color:var(--secondary); margin-bottom:0.35rem; text-align:left;">Your Phone Number (M-Pesa)</label>
+            <input 
+              type="tel" 
+              id="phone-input"
+              placeholder="e.g. 0712345678"
+              maxlength="12"
+              style="width:100%; padding:0.7rem 1rem; background:rgba(255,255,255,0.05); border:1px solid var(--border); border-radius:10px; color:var(--text); font-family:'Outfit',sans-serif; font-size:0.95rem; outline:none;"
+            />
+          </div>
+          <button class="pay-btn" onclick="initiatePayment()" id="pay-button">
+            <span>📲</span> Pay KSh 1,000 via M-Pesa
+          </button>
+          <p id="status-msg"></p>
+        </div>
+
+        <!-- POST-PAYMENT DOWNLOAD -->
+        <div id="download-section">
+          <h3>✅ Payment Confirmed!</h3>
+          <p>Thank you. Your download link is now active. Click below to get SchoolFin.</p>
+          <a class="download-btn" href="https://YOUR-HOSTED-URL.netlify.app" target="_blank">
+            ⬇ Download SchoolFin
+          </a>
+          <p style="font-size:0.75rem; color:var(--muted); margin-top:1rem;">
+            Open the link in Chrome or Edge and click <strong>"Install App"</strong> in the address bar to save it to your device.
+          </p>
+        </div>
+
+        <p style="font-size:0.75rem; color:var(--muted); margin-top:1.25rem;">
+          🔒 Secure M-Pesa payment via <strong>IntaSend</strong>. You will receive an STK push on your phone.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer>
+    <p>SchoolFin &copy; 2026 · <a href="mailto:support@yourcompany.co.ke" style="color:#6366f1;">support@yourcompany.co.ke</a></p>
+    <p style="margin-top:0.4rem;">Built for Kenyan schools. Offline first. Secure by design.</p>
+  </footer>
+
+  <script>
+    // ============================================================
+    // CONFIGURATION — Update these before going live
+    // ============================================================
+    const INTASEND_PUBLIC_KEY = 'YOUR_INTASEND_PUBLIC_KEY'; // Get from app.intasend.com
+    const INTASEND_IS_LIVE    = false;                      // Set to true in production
+    const DOWNLOAD_URL        = 'https://YOUR-HOSTED-URL.netlify.app'; // Your deployed SchoolFin URL
+    const AMOUNT              = 1000;
+    const CURRENCY            = 'KES';
+    // ============================================================
+
+    function formatPhone(raw) {
+      let num = raw.replace(/\D/g, '');
+      if (num.startsWith('0')) num = '254' + num.slice(1);
+      if (num.startsWith('+')) num = num.slice(1);
+      return num;
+    }
+
+    function showStatus(msg, type = 'info') {
+      const el = document.getElementById('status-msg');
+      el.textContent = msg;
+      el.className = 'status-msg status-' + type;
+    }
+
+    function unlockDownload() {
+      document.getElementById('payment-section').style.display = 'none';
+      const dl = document.getElementById('download-section');
+      dl.style.display = 'block';
+      // Update the download link dynamically
+      dl.querySelector('.download-btn').href = DOWNLOAD_URL;
+    }
+
+    function initiatePayment() {
+      const raw = document.getElementById('phone-input').value.trim();
+      if (!raw) { showStatus('Please enter your M-Pesa phone number', 'error'); return; }
+
+      const phone = formatPhone(raw);
+      if (phone.length < 9) { showStatus('Please enter a valid phone number', 'error'); return; }
+
+      const btn = document.getElementById('pay-button');
+      btn.disabled = true;
+      btn.textContent = 'Waiting for M-Pesa prompt...';
+      showStatus('📲 An M-Pesa STK push has been sent to your phone. Enter your PIN to complete payment.', 'info');
+
+      const intasend = new window.IntaSend({
+        publicAPIKey: INTASEND_PUBLIC_KEY,
+        live: INTASEND_IS_LIVE
+      })
+      .on('COMPLETE', function(resp) {
+        console.log('Payment complete:', resp);
+        showStatus('');
+        unlockDownload();
+      })
+      .on('FAILED', function(resp) {
+        console.log('Payment failed:', resp);
+        showStatus('Payment was not completed. Please try again.', 'error');
+        btn.disabled = false;
+        btn.innerHTML = '<span>📲</span> Pay KSh 1,000 via M-Pesa';
+      })
+      .on('IN-PROGRESS', function() {
+        showStatus('⏳ Processing payment...', 'info');
+      });
+
+      // Trigger M-Pesa STK push
+      intasend.initiate({
+        amount: AMOUNT,
+        currency: CURRENCY,
+        phone_number: phone,
+        comment: 'SchoolFin System Download'
+      });
+    }
+
+    // Allow pressing Enter on phone field
+    document.getElementById('phone-input').addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') initiatePayment();
+    });
+  </script>
+</body>
+</html>
