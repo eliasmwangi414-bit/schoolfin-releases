@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { setSetting } from '../db';
-import { Building2, MapPin, Phone, Mail, User, ShieldCheck } from 'lucide-react';
+import { syncSchoolProfile, generateSchoolId } from '../firebaseSync';
+import { Building2, MapPin, Phone, Mail, User, ShieldCheck, Cloud } from 'lucide-react';
 
 export default function SetupWizard({ onComplete }) {
   const [formData, setFormData] = useState({
@@ -23,21 +24,21 @@ export default function SetupWizard({ onComplete }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-
-    if (!formData.schoolName.trim()) {
-      setError('School Name is required.');
-      return;
-    }
-
+    if (!formData.schoolName.trim()) { setError('School Name is required.'); return; }
     setLoading(true);
     try {
-      // Save profile to database
-      await setSetting('school_profile', {
+      // Generate a unique, permanent schoolId for this school
+      const schoolId = generateSchoolId(formData.schoolName);
+      const profile = {
         ...formData,
+        schoolId,
         setupDate: new Date().toISOString()
-      });
-      // Call parent complete handler
-      onComplete(formData);
+      };
+      // Save to local DB
+      await setSetting('school_profile', profile);
+      // Push to Firestore so other devices can join this school
+      await syncSchoolProfile(profile);
+      onComplete(profile);
     } catch (err) {
       console.error('Failed to save school profile:', err);
       setError('An error occurred while saving the profile. Please try again.');
@@ -80,8 +81,11 @@ export default function SetupWizard({ onComplete }) {
           </div>
           <h2 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem', color: '#ffffff' }}>Welcome to SchoolFin</h2>
           <p style={{ fontSize: '1rem', color: '#cbd5e1', lineHeight: '1.5' }}>
-            Let's set up your school's profile. This information will appear on receipts and reports.
+            Set up your school's profile. Your data will be securely stored and synced to the cloud.
           </p>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.75rem', padding: '0.25rem 0.75rem', borderRadius: '999px', background: 'rgba(99,102,241,0.1)', border: '1px solid rgba(99,102,241,0.25)', fontSize: '0.72rem', color: '#818cf8' }}>
+            <Cloud size={12} /> A unique School ID will be generated automatically
+          </div>
         </div>
 
         {error && (

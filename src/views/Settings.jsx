@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, hashPassword, logAuditEvent } from '../db';
+import { db, hashPassword, logAuditEvent, getSetting, setSetting } from '../db';
 import { useAuth, useNotification } from '../App';
 import { auth } from '../firebase';
 import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
-import { pushAllToFirestore, pullFromFirestore } from '../firebaseSync';
+import { pushAllToFirestore, pullFromFirestore, pullSchoolProfile } from '../firebaseSync';
 import { 
   Download, 
   Upload, 
@@ -26,8 +26,102 @@ import {
   Cloud,
   CloudOff,
   CloudUpload,
-  CloudDownload
+  CloudDownload,
+  Copy,
+  Link
 } from 'lucide-react';
+
+// ── Inline helper: shows this school's unique cloud ID ─────────────────────
+function SchoolIdDisplay() {
+  const [schoolId, setSchoolId] = useState(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    getSetting('school_profile').then(p => setSchoolId(p?.schoolId || null));
+  }, []);
+  if (!schoolId) return null;
+  const handleCopy = () => {
+    navigator.clipboard.writeText(schoolId);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.4rem', flexWrap: 'wrap' }}>
+      <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>School ID:</span>
+      <code style={{ fontSize: '0.72rem', background: 'rgba(99,102,241,0.12)', padding: '0.1rem 0.5rem', borderRadius: '5px', color: '#818cf8', border: '1px solid rgba(99,102,241,0.2)' }}>{schoolId}</code>
+      <button onClick={handleCopy} style={{ background: 'none', border: 'none', cursor: 'pointer', color: copied ? 'var(--color-success)' : 'var(--text-muted)', padding: 0, display: 'flex', alignItems: 'center' }} title="Copy School ID">
+        {copied ? <Check size={12} /> : <Copy size={12} />}
+      </button>
+      <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>Share this ID with other staff devices</span>
+    </div>
+  );
+}
+
+// ── Inline helper: link a new device to an existing school ─────────────────
+function JoinSchoolPanel({ showNotification }) {
+  const [schoolCode, setSchoolCode] = useState('');
+  const [joining, setJoining] = useState(false);
+  const [currentSchoolId, setCurrentSchoolId] = useState(null);
+
+  useEffect(() => {
+    getSetting('school_profile').then(p => setCurrentSchoolId(p?.schoolId || null));
+  }, []);
+
+  const handleJoin = async (e) => {
+    e.preventDefault();
+    const code = schoolCode.trim();
+    if (!code) return;
+    setJoining(true);
+    try {
+      // Pull profile from Firestore using the entered school ID
+      const cloudProfile = await pullSchoolProfile(code);
+      if (!cloudProfile) {
+        showNotification('School ID not found. Please check and try again.', 'danger');
+        setJoining(false);
+        return;
+      }
+      // Overwrite local school profile with cloud profile
+      await setSetting('school_profile', { ...cloudProfile, schoolId: code });
+      showNotification(`✅ Linked to "${cloudProfile.schoolName}" successfully! Reloading...`, 'success');
+      setTimeout(() => window.location.reload(), 1500);
+    } catch (err) {
+      showNotification('Failed to join school. Check your connection and ID.', 'danger');
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  return (
+    <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem', border: '1px solid rgba(99,102,241,0.2)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <Link size={16} style={{ color: 'var(--color-primary)', flexShrink: 0 }} />
+        <div>
+          <h3 style={{ fontSize: '0.9rem', fontWeight: 700 }}>Link a New Device to an Existing School</h3>
+          <p style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Use this on a new device to connect it to your school's cloud data.</p>
+        </div>
+      </div>
+      {currentSchoolId && (
+        <div style={{ padding: '0.4rem 0.75rem', background: 'rgba(16,185,129,0.08)', borderRadius: '6px', border: '1px solid rgba(16,185,129,0.2)', fontSize: '0.72rem', color: 'var(--color-success)' }}>
+          ✅ This device is already linked to school: <code>{currentSchoolId}</code>
+        </div>
+      )}
+      <form onSubmit={handleJoin} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <input
+          value={schoolCode}
+          onChange={e => setSchoolCode(e.target.value)}
+          placeholder="Enter School ID (e.g. greenhill_abc123)"
+          style={{ flex: 1, minWidth: '200px', fontSize: '0.82rem' }}
+          disabled={joining}
+        />
+        <button type="submit" className="btn btn-primary btn-sm" disabled={joining || !schoolCode.trim()} style={{ whiteSpace: 'nowrap' }}>
+          {joining ? <><RefreshCw size={12} /> Linking...</> : <><Link size={12} /> Link Device</>}
+        </button>
+      </form>
+      <p style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+        ⚠ Linking will replace this device's school profile with the one from the cloud. Only do this on a new/blank device.
+      </p>
+    </div>
+  );
+}
 
 export default function Settings() {
   const { user } = useAuth();
@@ -335,14 +429,16 @@ export default function Settings() {
 
       {activeSubTab === 'firebase' && (
         <div style={{ display: 'grid', gap: '1rem' }}>
-          {/* Connection status card */}
+
+          {/* School ID card */}
           <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
             <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'linear-gradient(135deg, #f5a623, #f0731a)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <Cloud size={22} color="#fff" />
             </div>
-            <div style={{ flex: 1 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>Firebase Cloud Sync</h3>
-              <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Project: <strong>schoolfin254</strong> — data syncs automatically when online.</p>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Project: <strong>schoolfin254</strong> — data is isolated per school.</p>
+              <SchoolIdDisplay />
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.3rem 0.75rem', borderRadius: '999px', background: navigator.onLine ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)', border: `1px solid ${navigator.onLine ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}` }}>
               {navigator.onLine ? <Wifi size={13} style={{ color: 'var(--color-success)' }} /> : <WifiOff size={13} style={{ color: 'var(--color-danger)' }} />}
@@ -441,6 +537,9 @@ export default function Settings() {
               ))}
             </div>
           </div>
+
+          {/* Join Existing School panel */}
+          <JoinSchoolPanel showNotification={showNotification} />
         </div>
       )}
 
