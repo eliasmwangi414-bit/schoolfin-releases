@@ -125,6 +125,35 @@ db.version(4).stores({
   settings: 'key'
 });
 
+// Version 5 — Ensure admin account always exists (fixes Firebase-first-login issue)
+db.version(5).stores({
+  users: '++id, &username, role, createdAt',
+  students: '++id, &admissionNumber, fullName, parentContact, classGrade, feeStructureId, createdAt',
+  fee_structures: '++id, name, &grade, totalAmount, createdAt',
+  payments: '++id, studentId, amount, date, method, receiptNumber, createdAt',
+  staff: '++id, fullName, role, salaryAmount, createdAt',
+  salary_payments: '++id, staffId, amount, date, month, year, createdAt',
+  expenses: '++id, category, amount, date, approvalStatus, createdAt',
+  incomes: '++id, source, category, amount, date, createdAt',
+  audit_logs: '++id, userId, username, action, entity, entityId, timestamp',
+  message_queue: '++id, type, recipient, status, createdAt',
+  settings: 'key'
+}).upgrade(async tx => {
+  // Ensure the admin account always exists regardless of how the DB was set up
+  // We use a pre-computed hash for 'QWEasd!@#' because crypto.subtle.digest cannot run inside a Dexie upgrade transaction
+  const existing = await tx.table('users').where('username').equals('admin').first();
+  if (!existing) {
+    const adminHash = '5f2c53b708e9aceb1d2161a7b9feeeb4af7cde4cb4b0eea9f9929cf149e78885';
+    await tx.table('users').add({
+      username: 'admin',
+      passwordHash: adminHash,
+      role: 'Super Admin',
+      createdAt: new Date().toISOString()
+    });
+    console.log('v5 upgrade: admin account created.');
+  }
+});
+
 // Settings Helpers
 export async function setSetting(key, value) {
   await db.settings.put({ key, value });
@@ -154,18 +183,34 @@ export async function logAuditEvent(userId, username, action, entity, entityId, 
 
 // Seed: only runs on a brand-new database (no users at all)
 export async function seedDatabase() {
-  const userCount = await db.users.count();
-  if (userCount > 0) return; // Already set up
+  // Always ensure admin account exists
+  const existing = await db.users.where('username').equals('admin').first();
+  if (!existing) {
+    console.log('Admin account missing — creating...');
+    const adminHash = await hashPassword('QWEasd!@#');
+    await db.users.add({
+      username: 'admin',
+      passwordHash: adminHash,
+      role: 'Super Admin',
+      createdAt: new Date().toISOString()
+    });
+    console.log('Ready. Login: admin / QWEasd!@#');
+  }
+}
 
-  console.log('Fresh install — creating admin account...');
-
+// Recovery: force-restore admin account with default password
+export async function restoreAdminAccount() {
   const adminHash = await hashPassword('QWEasd!@#');
-  await db.users.add({
-    username: 'admin',
-    passwordHash: adminHash,
-    role: 'Super Admin',
-    createdAt: new Date().toISOString()
-  });
-
-  console.log('Ready. Login: admin / QWEasd!@#');
+  const existing = await db.users.where('username').equals('admin').first();
+  if (existing) {
+    await db.users.update(existing.id, { passwordHash: adminHash, role: 'Super Admin' });
+  } else {
+    await db.users.add({
+      username: 'admin',
+      passwordHash: adminHash,
+      role: 'Super Admin',
+      createdAt: new Date().toISOString()
+    });
+  }
+  return 'admin';
 }

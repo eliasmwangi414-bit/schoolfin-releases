@@ -218,9 +218,21 @@ export default function Login() {
           </button>
         </form>
 
-        <p style={{ marginTop: '1.5rem', textAlign: 'center', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-          Contact your system administrator if you need access.
-        </p>
+        <div style={{ marginTop: '1.5rem', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+          <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            Contact your system administrator if you need access.
+          </p>
+          <button
+            onClick={async () => {
+              const { restoreAdminAccount } = await import('../db');
+              await restoreAdminAccount();
+              showNotification('Admin account restored. Login with blank email and QWEasd!@#', 'success');
+            }}
+            style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.7rem', cursor: 'pointer', textDecoration: 'underline', opacity: 0.7 }}
+          >
+            Emergency: Restore Admin Access
+          </button>
+        </div>
       </div>
     </div>
   );
