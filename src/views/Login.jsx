@@ -226,7 +226,7 @@ export default function Login() {
             onClick={async () => {
               const { restoreAdminAccount } = await import('../db');
               await restoreAdminAccount();
-              showNotification('Admin account restored. Login with blank email and QWEasd!@#', 'success');
+              showNotification('Admin account restored successfully.', 'success');
             }}
             style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.7rem', cursor: 'pointer', textDecoration: 'underline', opacity: 0.7 }}
           >

@@ -29,7 +29,8 @@ export default function Dashboard() {
   students.forEach(student => {
     const fs = feeStructures.find(f => f.id === student.feeStructureId);
     if (fs) {
-      expectedFeeRevenue += fs.totalAmount;
+      const adjustments = student.feeAdjustments || 0;
+      expectedFeeRevenue += Math.max(0, fs.totalAmount - adjustments);
     }
   });
 
