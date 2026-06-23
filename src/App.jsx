@@ -57,6 +57,9 @@ export default function App() {
   const [schoolProfile, setSchoolProfile] = useState(null);
   const [checkingSetup, setCheckingSetup] = useState(true);
 
+  // Auto-update state (Electron only)
+  const [updateInfo, setUpdateInfo] = useState(null); // null | { version, status: 'downloading'|'ready' }
+
   // Theme Sync
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -96,6 +99,17 @@ export default function App() {
     };
 
     initApp();
+  }, []);
+
+  // Auto-update IPC listeners (only available in Electron)
+  useEffect(() => {
+    if (!window.electronAPI) return;
+    window.electronAPI.onUpdateDownloading(info =>
+      setUpdateInfo({ version: info.version, status: 'downloading' })
+    );
+    window.electronAPI.onUpdateReady(info =>
+      setUpdateInfo({ version: info.version, status: 'ready' })
+    );
   }, []);
 
   const login = (userData) => {
@@ -170,6 +184,38 @@ export default function App() {
                   </div>
                   </div>
                 </header>
+              )}
+
+              {/* Auto-Update Banner */}
+              {updateInfo && (
+                <div style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  padding: '0.5rem 1.5rem', gap: '1rem', flexWrap: 'wrap',
+                  background: updateInfo.status === 'ready'
+                    ? 'linear-gradient(90deg, rgba(16,185,129,0.15), rgba(16,185,129,0.08))'
+                    : 'linear-gradient(90deg, rgba(99,102,241,0.15), rgba(99,102,241,0.08))',
+                  borderBottom: `1px solid ${updateInfo.status === 'ready' ? 'rgba(16,185,129,0.25)' : 'rgba(99,102,241,0.25)'}`,
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.78rem' }}>
+                    <span>{updateInfo.status === 'ready' ? '✅' : '⬇️'}</span>
+                    <span style={{ fontWeight: 600 }}>
+                      {updateInfo.status === 'ready'
+                        ? `Update v${updateInfo.version} ready to install`
+                        : `Downloading update v${updateInfo.version}...`}
+                    </span>
+                    {updateInfo.status === 'downloading' && (
+                      <span style={{ color: 'var(--text-muted)' }}>The app will update automatically when you close it.</span>
+                    )}
+                  </div>
+                  {updateInfo.status === 'ready' && (
+                    <button
+                      onClick={() => window.electronAPI?.installUpdate()}
+                      style={{ padding: '0.3rem 0.85rem', background: 'linear-gradient(135deg, #10b981, #059669)', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600, fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+                    >
+                      🔄 Restart to Update
+                    </button>
+                  )}
+                </div>
               )}
 
               <Routes>

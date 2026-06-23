@@ -1,25 +1,36 @@
 {
   "name": "school-finance-system",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "main": "main.cjs",
+  "description": "SchoolFin — School Finance Management System",
+  "author": "SchoolFin Developer",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "build:desktop": "vite build && electron-builder",
+    "release": "vite build && electron-builder --publish always",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "build": {
     "appId": "com.schoolfin.desktop",
-    "productName": "SchoolFin Setup",
+    "productName": "SchoolFin",
+    "publish": {
+      "provider": "github",
+      "owner": "YOUR_GITHUB_USERNAME",
+      "repo": "schoolfin-releases",
+      "private": false,
+      "releaseType": "release"
+    },
     "directories": {
       "output": "release"
     },
     "files": [
       "dist/**/*",
-      "main.cjs"
+      "main.cjs",
+      "preload.cjs"
     ],
     "win": {
       "target": "nsis"
@@ -33,6 +44,7 @@
   "dependencies": {
     "dexie": "^4.4.3",
     "dexie-react-hooks": "^4.4.0",
+    "electron-updater": "^6.3.9",
     "firebase": "^12.15.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",

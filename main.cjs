@@ -1,47 +1,103 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
 
+// Auto-updater — checks GitHub Releases for new versions
+let autoUpdater;
+try {
+  autoUpdater = require('electron-updater').autoUpdater;
+  autoUpdater.autoDownload = true;        // Download update silently in background
+  autoUpdater.autoInstallOnAppQuit = true; // Install when user quits
+
+  // Logging for debugging
+  autoUpdater.logger = require('electron').app
+    ? { info: console.log, warn: console.warn, error: console.error }
+    : null;
+} catch (e) {
+  console.warn('electron-updater not available:', e.message);
+}
+
+let mainWindow;
+
 function createWindow() {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
+  mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 1024,
     minHeight: 768,
-    show: false, // Don't show until ready-to-show
+    show: false,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      webSecurity: false // Necessary for some local file protocol loads depending on routing
+      webSecurity: false,
+      preload: path.join(__dirname, 'preload.cjs')
     },
-    title: "SchoolFin Desktop",
+    title: 'SchoolFin Desktop',
     backgroundColor: '#090a10',
     autoHideMenuBar: true
   });
 
-  // Remove the default menu entirely
   mainWindow.setMenuBarVisibility(false);
-
-  // Load the index.html from the dist directory
   mainWindow.loadFile(path.join(__dirname, 'dist', 'index.html'));
 
-  // Show gracefully when loaded
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
     mainWindow.maximize();
+
+    // Check for updates 3 seconds after launch (give app time to load)
+    if (autoUpdater) {
+      setTimeout(() => {
+        autoUpdater.checkForUpdates().catch(err => {
+          console.warn('Update check failed:', err.message);
+        });
+      }, 3000);
+    }
   });
 }
 
-// This method will be called when Electron has finished initialization
+// ── Auto-updater event handlers ───────────────────────────────────────────
+function setupAutoUpdater() {
+  if (!autoUpdater) return;
+
+  autoUpdater.on('update-available', (info) => {
+    // Notify the renderer process that an update is downloading
+    if (mainWindow) {
+      mainWindow.webContents.send('update-downloading', {
+        version: info.version
+      });
+    }
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    // Notify renderer that update is ready to install
+    if (mainWindow) {
+      mainWindow.webContents.send('update-ready', {
+        version: info.version
+      });
+    }
+  });
+
+  autoUpdater.on('error', (err) => {
+    console.warn('Auto-update error:', err.message);
+  });
+}
+
+// IPC: renderer can trigger install-and-restart
+ipcMain.on('install-update', () => {
+  if (autoUpdater) autoUpdater.quitAndInstall(false, true);
+});
+
+// IPC: renderer can request current app version
+ipcMain.handle('get-version', () => app.getVersion());
+
 app.whenReady().then(() => {
+  setupAutoUpdater();
   createWindow();
 
-  app.on('activate', function () {
+  app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
-// Quit when all windows are closed, except on macOS
-app.on('window-all-closed', function () {
+app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
