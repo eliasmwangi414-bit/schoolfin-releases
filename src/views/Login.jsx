@@ -53,16 +53,29 @@ export default function Login() {
           matchedUser = allUsers.find(u => u.firebaseUid === uid || u.email?.toLowerCase() === email.toLowerCase());
 
           if (!matchedUser) {
-            // First time this Firebase user logs in on this device — create local record
-            matchedUser = {
-              username: credential.user.displayName || email.split('@')[0],
-              email: credential.user.email,
-              firebaseUid: uid,
-              role: 'Finance Officer', // default role — admin can change in Settings
-              createdAt: new Date().toISOString()
-            };
-            const newId = await db.users.add({ ...matchedUser, passwordHash: '' });
-            matchedUser.id = newId;
+            // Firebase auth succeeded but no matching local user found.
+            // Check if there's an existing admin account to link to.
+            const adminUser = allUsers.find(u => u.role === 'Super Admin');
+
+            if (adminUser) {
+              // Link the Firebase credential to the existing admin account
+              await db.users.update(adminUser.id, {
+                firebaseUid: uid,
+                email: credential.user.email
+              });
+              matchedUser = { ...adminUser, firebaseUid: uid, email: credential.user.email };
+            } else {
+              // No admin exists yet — create a Super Admin account for this Firebase user
+              const newUser = {
+                username: credential.user.displayName || email.split('@')[0],
+                email: credential.user.email,
+                firebaseUid: uid,
+                role: 'Super Admin',
+                createdAt: new Date().toISOString()
+              };
+              const newId = await db.users.add({ ...newUser, passwordHash: '' });
+              matchedUser = { ...newUser, id: newId };
+            }
           }
 
           // Pull latest data from Firestore
