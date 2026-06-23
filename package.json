@@ -19,7 +19,7 @@
     "productName": "SchoolFin",
     "publish": {
       "provider": "github",
-      "owner": "YOUR_GITHUB_USERNAME",
+      "owner": "eliasmwangi414-bit",
       "repo": "schoolfin-releases",
       "private": false,
       "releaseType": "release"
