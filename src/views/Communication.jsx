@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, logAuditEvent } from '../db';
 import { useAuth, useNotification } from '../App';
@@ -16,7 +16,8 @@ import {
   UserCheck,
   Smartphone,
   Wifi,
-  WifiOff
+  WifiOff,
+  ExternalLink
 } from 'lucide-react';
 
 export default function Communication() {
@@ -35,6 +36,9 @@ export default function Communication() {
   const [messageText, setMessageText] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
   const [isSendingAT, setIsSendingAT] = useState(false);
+  const [isSendingWA, setIsSendingWA] = useState(false);
+  const [waProgress, setWaProgress] = useState({ current: 0, total: 0 });
+  const waSendRef = useRef(null);
 
   const isReadOnly = user?.role === 'Read-Only Auditor';
 
@@ -175,6 +179,28 @@ export default function Communication() {
     XLSX.utils.book_append_sheet(wb, ws, 'BulkSMS');
     XLSX.writeFile(wb, `Bulk_SMS_Export_${new Date().toISOString().split('T')[0]}.csv`);
     showNotification('CSV exported — upload to Africa\'s Talking or any bulk SMS platform', 'success');
+  };
+
+  // ── Send all pending via WhatsApp (opens tabs one by one) ──────────────────
+  const handleSendAllWhatsApp = async () => {
+    const pending = messageQueue.filter(m => m.status === 'Pending');
+    if (pending.length === 0) { showNotification('No pending messages to send', 'warning'); return; }
+
+    setIsSendingWA(true);
+    setWaProgress({ current: 0, total: pending.length });
+
+    for (let i = 0; i < pending.length; i++) {
+      const m = pending[i];
+      setWaProgress({ current: i + 1, total: pending.length });
+      openWhatsApp(m.recipient, m.content);
+      // Wait 1.5s between opens so browser doesn't block them
+      await new Promise(r => setTimeout(r, 1500));
+    }
+
+    await logAuditEvent(user.id, user.username, 'Bulk WhatsApp Send', 'MessageQueue', 0, { count: pending.length });
+    showNotification(`Opened ${pending.length} WhatsApp chat(s). Allow pop-ups if the browser blocks them.`, 'success');
+    setIsSendingWA(false);
+    setWaProgress({ current: 0, total: 0 });
   };
 
   // ── Mark all as sent ────────────────────────────────────────────────────────
@@ -345,9 +371,21 @@ export default function Communication() {
               )}
             </div>
 
-            <button type="submit" className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}>
-              <Send size={12} /> Add to Queue
-            </button>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button type="submit" className="btn btn-primary btn-sm" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}>
+                <Send size={12} /> Add to Queue
+              </button>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={handleDirectWhatsApp}
+                  className="btn btn-sm"
+                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem', background: 'linear-gradient(135deg,#25d366,#128c7e)', color: '#fff', border: 'none', borderRadius: '7px', cursor: 'pointer', fontWeight: 600 }}
+                >
+                  💬 Send via WhatsApp
+                </button>
+              )}
+            </div>
           </form>
         </div>
 
@@ -366,6 +404,20 @@ export default function Communication() {
               <button className="btn btn-secondary btn-sm" onClick={handleExportSMS} title="Download CSV for bulk SMS upload" style={{ fontSize: '0.72rem', padding: '0.25rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
                 <FileSpreadsheet size={12} /> CSV
               </button>
+
+              {/* WhatsApp bulk send */}
+              <button
+                className="btn btn-sm"
+                onClick={handleSendAllWhatsApp}
+                disabled={isSendingWA || pendingCount === 0}
+                title="Open WhatsApp for each pending recipient"
+                style={{ fontSize: '0.72rem', padding: '0.25rem 0.55rem', display: 'flex', alignItems: 'center', gap: '0.2rem', background: 'linear-gradient(135deg,#25d366,#128c7e)', color: '#fff', border: 'none', borderRadius: '6px', cursor: pendingCount === 0 ? 'not-allowed' : 'pointer', opacity: pendingCount === 0 ? 0.5 : 1 }}
+              >
+                {isSendingWA
+                  ? <><RefreshCw size={11} className="animate-spin" /> {waProgress.current}/{waProgress.total}...</>
+                  : <>💬 WhatsApp All ({pendingCount})</>}
+              </button>
+
               {hasATCreds ? (
                 <button className="btn btn-primary btn-sm" onClick={handleSendViaAT} disabled={isSendingAT} style={{ fontSize: '0.72rem', padding: '0.25rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
                   {isSendingAT ? <RefreshCw size={12} className="animate-spin" /> : <Wifi size={12} />}

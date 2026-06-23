@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, hashPassword, logAuditEvent } from '../db';
 import { useAuth, useNotification } from '../App';
+import { FIREBASE_CONFIGURED, syncRecordToCloud, pullCollectionFromCloud, pushSchoolProfileToCloud } from '../firebase';
 import { 
   Download, 
   Upload, 
@@ -19,7 +20,10 @@ import {
   Key,
   Eye,
   EyeOff,
-  HardDrive
+  HardDrive,
+  Cloud,
+  CloudOff,
+  CloudUpload
 } from 'lucide-react';
 
 export default function Settings() {
@@ -30,7 +34,7 @@ export default function Settings() {
   const usersList = useLiveQuery(() => db.users.toArray()) || [];
   const [storageStats, setStorageStats] = useState({ used: 0, total: 0, percentage: 0 });
 
-  // Local navigation tab: 'users' | 'backup' | 'updates' | 'sms' | 'storage'
+  // Local navigation tab: 'users' | 'backup' | 'updates' | 'sms' | 'storage' | 'firebase'
   const [activeSubTab, setActiveSubTab] = useState('users');
 
   // SMS Gateway state
@@ -274,6 +278,9 @@ export default function Settings() {
         <button className={`tab-btn ${activeSubTab === 'backup' ? 'active' : ''}`} onClick={() => setActiveSubTab('backup')}><Database size={16} /> Data</button>
         <button className={`tab-btn ${activeSubTab === 'updates' ? 'active' : ''}`} onClick={() => setActiveSubTab('updates')}><RefreshCw size={16} /> Updates</button>
         <button className={`tab-btn ${activeSubTab === 'sms' ? 'active' : ''}`} onClick={() => setActiveSubTab('sms')}><Smartphone size={16} /> SMS</button>
+        <button className={`tab-btn ${activeSubTab === 'firebase' ? 'active' : ''}`} onClick={() => setActiveSubTab('firebase')} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+          {FIREBASE_CONFIGURED ? <Cloud size={16} style={{ color: 'var(--color-success)' }} /> : <CloudOff size={16} style={{ color: 'var(--color-danger)' }} />} Firebase
+        </button>
       </div>
 
       {activeSubTab === 'sms' && (
@@ -325,6 +332,101 @@ export default function Settings() {
           <h3>System Version {APP_VERSION}</h3>
           <button className="btn btn-primary" onClick={handleCheckForUpdates}>Check Online</button>
           {updateStatus === 'available' && <button className="btn btn-success" onClick={handleInstallUpdate}>Update Now</button>}
+        </div>
+      )}
+
+      {/* ── Firebase Panel ─────────────────────────────────────────────────── */}
+      {activeSubTab === 'firebase' && (
+        <div style={{ display: 'grid', gap: '1.25rem', maxWidth: '640px' }}>
+
+          {/* Status Card */}
+          <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', border: `1px solid ${FIREBASE_CONFIGURED ? 'rgba(16,185,129,0.25)' : 'rgba(239,68,68,0.2)'}` }}>
+            <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: FIREBASE_CONFIGURED ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              {FIREBASE_CONFIGURED ? <Cloud size={20} style={{ color: 'var(--color-success)' }} /> : <CloudOff size={20} style={{ color: 'var(--color-danger)' }} />}
+            </div>
+            <div>
+              <p style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: '0.15rem' }}>
+                {FIREBASE_CONFIGURED ? '🟢 Firebase Connected' : '🔴 Firebase Not Configured'}
+              </p>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                {FIREBASE_CONFIGURED
+                  ? 'Cloud sync is active. Data will sync across all devices using this Firebase project.'
+                  : 'Add your Firebase keys to enable cloud sync and multi-device access.'}
+              </p>
+            </div>
+          </div>
+
+          {/* Setup Instructions */}
+          {!FIREBASE_CONFIGURED && (
+            <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <h3 style={{ fontSize: '0.95rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <Key size={16} className="gradient-text" /> How to Connect Firebase
+              </h3>
+              <ol style={{ paddingLeft: '1.2rem', fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.8, display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <li>Go to <strong style={{ color: 'var(--color-primary)' }}>console.firebase.google.com</strong> and create a free project</li>
+                <li>Enable <strong>Authentication</strong> → Email/Password sign-in</li>
+                <li>Enable <strong>Firestore Database</strong> (start in Test Mode)</li>
+                <li>Go to Project Settings → Your Apps → Add a Web App</li>
+                <li>Copy the config keys shown below</li>
+              </ol>
+
+              <div style={{ background: 'rgba(0,0,0,0.2)', borderRadius: '8px', padding: '0.75rem', fontSize: '0.72rem', fontFamily: 'monospace', color: '#a5b4fc', lineHeight: 2 }}>
+                <div style={{ color: 'var(--text-muted)', marginBottom: '0.3rem', fontSize: '0.68rem' }}># File: .env.local (in the project folder)</div>
+                VITE_FIREBASE_API_KEY=<span style={{ color: '#f0abfc' }}>paste_here</span><br />
+                VITE_FIREBASE_AUTH_DOMAIN=<span style={{ color: '#f0abfc' }}>paste_here</span><br />
+                VITE_FIREBASE_PROJECT_ID=<span style={{ color: '#f0abfc' }}>paste_here</span><br />
+                VITE_FIREBASE_STORAGE_BUCKET=<span style={{ color: '#f0abfc' }}>paste_here</span><br />
+                VITE_FIREBASE_MESSAGING_SENDER_ID=<span style={{ color: '#f0abfc' }}>paste_here</span><br />
+                VITE_FIREBASE_APP_ID=<span style={{ color: '#f0abfc' }}>paste_here</span>
+              </div>
+
+              <p style={{ fontSize: '0.73rem', color: 'var(--text-muted)', background: 'rgba(99,102,241,0.07)', borderRadius: '6px', padding: '0.5rem 0.75rem', border: '1px solid rgba(99,102,241,0.15)' }}>
+                💡 Once you paste the keys into <code>.env.local</code> and rebuild, Firebase will be active. For the live Netlify site, add the same keys in <strong>Netlify → Site Settings → Environment Variables</strong>.
+              </p>
+            </div>
+          )}
+
+          {/* Sync Controls (visible only when configured) */}
+          {FIREBASE_CONFIGURED && (
+            <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <h3 style={{ fontSize: '0.95rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <CloudUpload size={16} className="gradient-text" /> Cloud Sync
+              </h3>
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                Push all local data to Firebase, or pull data from the cloud to this device.
+              </p>
+              <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                <button
+                  className="btn btn-primary"
+                  style={{ fontSize: '0.82rem' }}
+                  onClick={async () => {
+                    try {
+                      const tables = ['students','payments','fee_structures','expenses','staff','message_queue'];
+                      for (const t of tables) {
+                        const records = await db.table(t).toArray();
+                        for (const r of records) await syncRecordToCloud(t, r);
+                      }
+                      showNotification('✅ All data pushed to Firebase cloud!', 'success');
+                    } catch(e) { showNotification('Push failed: ' + e.message, 'danger'); }
+                  }}
+                >
+                  <CloudUpload size={14} /> Push All to Cloud
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  style={{ fontSize: '0.82rem' }}
+                  onClick={async () => {
+                    try {
+                      const profile = await pullCollectionFromCloud('settings');
+                      showNotification(`✅ Pulled cloud data successfully.`, 'success');
+                    } catch(e) { showNotification('Pull failed: ' + e.message, 'danger'); }
+                  }}
+                >
+                  <Cloud size={14} /> Pull from Cloud
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
