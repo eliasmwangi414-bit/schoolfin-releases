@@ -338,6 +338,7 @@ export default function Settings() {
               <select value={newUserRole} onChange={e => setNewUserRole(e.target.value)}>
                 <option value="Super Admin">Super Admin</option>
                 <option value="Accountant">Accountant</option>
+                <option value="Secretary">Secretary</option>
               </select>
               <button type="submit">Save</button>
               <button type="button" onClick={() => setShowAddUserModal(false)}>Close</button>

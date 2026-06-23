@@ -27,20 +27,20 @@ export default function Sidebar({ theme, toggleTheme }) {
     navigate('/login');
   };
 
+  // Admin sees everything. Secretary/Accountant see only student-facing finance — NO payroll/staff.
   const navItems = [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['Super Admin', 'Finance Officer', 'Accountant', 'Read-Only Auditor'] },
-    { to: '/students', label: 'Students', icon: Users, roles: ['Super Admin', 'Finance Officer', 'Accountant', 'Read-Only Auditor'] },
-    { to: '/fees', label: 'Fee Structures', icon: Coins, roles: ['Super Admin', 'Finance Officer', 'Accountant'] },
-    { to: '/payments', label: 'Fee Payments', icon: CreditCard, roles: ['Super Admin', 'Finance Officer', 'Accountant', 'Read-Only Auditor'] },
-    { to: '/payroll', label: 'Staff & Payroll', icon: Wallet, roles: ['Super Admin', 'Finance Officer', 'Accountant'] },
-    { to: '/ledger', label: 'Income & Expense', icon: Receipt, roles: ['Super Admin', 'Finance Officer', 'Accountant', 'Read-Only Auditor'] },
-    { to: '/reports', label: 'Reports', icon: FileText, roles: ['Super Admin', 'Finance Officer', 'Accountant', 'Read-Only Auditor'] },
-    { to: '/communication', label: 'Messaging', icon: MessageSquare, roles: ['Super Admin', 'Finance Officer'] },
+    { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['Super Admin', 'Finance Officer', 'Accountant', 'Secretary', 'Read-Only Auditor'] },
+    { to: '/students', label: 'Students', icon: Users, roles: ['Super Admin', 'Finance Officer', 'Accountant', 'Secretary', 'Read-Only Auditor'] },
+    { to: '/fees', label: 'Fee Structures', icon: Coins, roles: ['Super Admin', 'Finance Officer', 'Accountant', 'Secretary'] },
+    { to: '/payments', label: 'Fee Payments', icon: CreditCard, roles: ['Super Admin', 'Finance Officer', 'Accountant', 'Secretary', 'Read-Only Auditor'] },
+    { to: '/payroll', label: 'Staff & Payroll', icon: Wallet, roles: ['Super Admin', 'Finance Officer'] },
+    { to: '/ledger', label: 'Income & Expense', icon: Receipt, roles: ['Super Admin', 'Finance Officer', 'Read-Only Auditor'] },
+    { to: '/reports', label: 'Reports', icon: FileText, roles: ['Super Admin', 'Finance Officer', 'Accountant', 'Secretary', 'Read-Only Auditor'] },
+    { to: '/communication', label: 'Messaging', icon: MessageSquare, roles: ['Super Admin', 'Finance Officer', 'Secretary'] },
     { to: '/audit', label: 'Audit Logs', icon: History, roles: ['Super Admin', 'Read-Only Auditor'] },
     { to: '/settings', label: 'Settings', icon: SettingsIcon, roles: ['Super Admin'] }
   ];
 
-  // Filter navigation items by user's role
   const allowedItems = navItems.filter(item => item.roles.includes(user?.role));
 
   const getRoleBadgeClass = (role) => {
@@ -48,6 +48,7 @@ export default function Sidebar({ theme, toggleTheme }) {
       case 'Super Admin': return 'badge-danger';
       case 'Finance Officer': return 'badge-info';
       case 'Accountant': return 'badge-success';
+      case 'Secretary': return 'badge-warning';
       default: return 'badge-warning';
     }
   };
@@ -90,7 +91,7 @@ export default function Sidebar({ theme, toggleTheme }) {
         </div>
         <div style={{ minWidth: 0 }}>
           <h2 style={{ fontSize: '1rem', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>SchoolFin</h2>
-          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Offline Management</span>
+          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Finance System</span>
         </div>
       </div>
 
@@ -102,6 +103,7 @@ export default function Sidebar({ theme, toggleTheme }) {
             <NavLink
               key={item.to}
               to={item.to}
+              end={item.to === '/'}
               style={({ isActive }) => ({
                 display: 'flex',
                 alignItems: 'center',
@@ -137,21 +139,11 @@ export default function Sidebar({ theme, toggleTheme }) {
         gap: '0.75rem'
       }}>
         {/* User Card */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.6rem',
-          padding: '0.4rem'
-        }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.4rem' }}>
           <div style={{
-            width: '30px',
-            height: '30px',
-            borderRadius: '50%',
-            background: 'var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0
+            width: '30px', height: '30px', borderRadius: '50%',
+            background: 'var(--border-color)', display: 'flex',
+            alignItems: 'center', justifyContent: 'center', flexShrink: 0
           }}>
             <ShieldCheck size={15} className="gradient-text" />
           </div>

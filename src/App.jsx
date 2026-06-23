@@ -182,31 +182,31 @@ export default function App() {
                 } />
                 
                 <Route path="/students" element={
-                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer', 'Accountant', 'Read-Only Auditor']}>
+                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer', 'Accountant', 'Secretary', 'Read-Only Auditor']}>
                     <Students />
                   </ProtectedRoute>
                 } />
 
                 <Route path="/fees" element={
-                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer', 'Accountant']}>
+                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer', 'Accountant', 'Secretary']}>
                     <Fees />
                   </ProtectedRoute>
                 } />
 
                 <Route path="/payments" element={
-                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer', 'Accountant', 'Read-Only Auditor']}>
+                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer', 'Accountant', 'Secretary', 'Read-Only Auditor']}>
                     <Payments />
                   </ProtectedRoute>
                 } />
 
                 <Route path="/payroll" element={
-                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer', 'Accountant']}>
+                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer']}>
                     <Payroll />
                   </ProtectedRoute>
                 } />
 
                 <Route path="/ledger" element={
-                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer', 'Accountant', 'Read-Only Auditor']}>
+                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer', 'Read-Only Auditor']}>
                     <Ledger />
                   </ProtectedRoute>
                 } />
@@ -218,7 +218,7 @@ export default function App() {
                 } />
 
                 <Route path="/communication" element={
-                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer']}>
+                  <ProtectedRoute allowedRoles={['Super Admin', 'Finance Officer', 'Secretary']}>
                     <Communication />
                   </ProtectedRoute>
                 } />

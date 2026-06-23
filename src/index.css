@@ -166,23 +166,47 @@ label {
 input, select, textarea {
   width: 100%;
   padding: 0.55rem 0.85rem;
-  background: rgba(255,255,255,0.02);
+  background: rgba(255,255,255,0.05);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   color: var(--text-primary);
   font-size: 0.82rem;
   outline: none;
   transition: all 0.2s ease;
+  appearance: auto;
+  -webkit-appearance: auto;
 }
+
+/* Dropdown options must always be readable */
+select option {
+  background: #1e2235;
+  color: #f3f4f6;
+  padding: 0.4rem 0.6rem;
+}
+
 [data-theme='light'] input,
 [data-theme='light'] select,
 [data-theme='light'] textarea {
-  background: rgba(0,0,0,0.02);
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(0,0,0,0.15);
 }
+
+[data-theme='light'] select option {
+  background: #ffffff;
+  color: #0f172a;
+}
+
 input:focus, select:focus, textarea:focus {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 2px rgba(99,102,241,0.2);
-  background: rgba(255,255,255,0.04);
+  background: rgba(255,255,255,0.07);
+}
+
+[data-theme='light'] input:focus,
+[data-theme='light'] select:focus,
+[data-theme='light'] textarea:focus {
+  background: #ffffff;
 }
 
 /* ===================== BUTTONS ===================== */
