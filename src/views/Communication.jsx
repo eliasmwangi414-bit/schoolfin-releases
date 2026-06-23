@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, logAuditEvent } from '../db';
 import { useAuth, useNotification } from '../App';
@@ -36,9 +36,7 @@ export default function Communication() {
   const [messageText, setMessageText] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
   const [isSendingAT, setIsSendingAT] = useState(false);
-  const [isSendingWA, setIsSendingWA] = useState(false);
-  const [waProgress, setWaProgress] = useState({ current: 0, total: 0 });
-  const waSendRef = useRef(null);
+  const [sendMode, setSendMode] = useState('queue'); // 'queue' | 'whatsapp'
 
   const isReadOnly = user?.role === 'Read-Only Auditor';
 
@@ -169,6 +167,68 @@ export default function Communication() {
     }
   };
 
+  // ── Bulk WhatsApp send ─────────────────────────────────────────────────────
+  const handleSendAllWhatsApp = async () => {
+    const pending = messageQueue.filter(m => m.status === 'Pending');
+    if (pending.length === 0) { showNotification('No pending messages to send', 'warning'); return; }
+    if (pending.length > 10) {
+      if (!window.confirm(`This will try to open ${pending.length} WhatsApp tabs. Your browser may block pop-ups — please allow pop-ups when prompted. Continue?`)) return;
+    }
+    let opened = 0;
+    for (const msg of pending) {
+      let p = msg.recipient.replace(/\D/g, '');
+      if (p.startsWith('0')) p = '254' + p.slice(1);
+      if (!p.startsWith('254')) p = '254' + p;
+      const url = `https://wa.me/${p}?text=${encodeURIComponent(msg.content)}`;
+      const tab = window.open(url, '_blank');
+      if (tab) opened++;
+      // Small delay so browser doesn't block as spam
+      await new Promise(r => setTimeout(r, 600));
+    }
+    showNotification(
+      opened === pending.length
+        ? `✅ Opened ${opened} WhatsApp chat(s). Send each message manually.`
+        : `⚠ Opened ${opened} of ${pending.length} tabs. Allow pop-ups in your browser for the rest.`,
+      opened > 0 ? 'success' : 'warning'
+    );
+  };
+
+  // ── Direct WhatsApp compose (no queue) ────────────────────────────────────
+  const handleDirectWhatsApp = (e) => {
+    e.preventDefault();
+    if (!messageText.trim()) { showNotification('Please enter a message', 'warning'); return; }
+
+    let targets = [];
+    if (recipientMode === 'all') targets = students;
+    else if (recipientMode === 'selected') targets = students.filter(s => selectedStudentIds.includes(s.id));
+    else if (recipientMode === 'manual') {
+      if (!manualNumber.trim()) { showNotification('Please enter a phone number', 'warning'); return; }
+      targets = [{ id: 0, fullName: 'Manual Entry', admissionNumber: 'N/A', parentContact: manualNumber.trim() }];
+    }
+    if (targets.length === 0) { showNotification('No recipients selected', 'warning'); return; }
+
+    targets.forEach((target, idx) => {
+      let content = messageText;
+      if (target.id !== 0) {
+        const fs = feeStructures.find(f => f.id === target.feeStructureId);
+        const totalDue  = fs ? fs.totalAmount : 0;
+        const totalPaid = payments.filter(p => p.studentId === target.id).reduce((s, p) => s + p.amount, 0);
+        const balance   = Math.max(0, totalDue - totalPaid);
+        content = content
+          .replace(/\{\{name\}\}/g, target.fullName)
+          .replace(/\{\{admNo\}\}/g, target.admissionNumber)
+          .replace(/\{\{balance\}\}/g, new Intl.NumberFormat('en-KE').format(balance));
+      }
+      let p = target.parentContact.replace(/\D/g, '');
+      if (p.startsWith('0')) p = '254' + p.slice(1);
+      if (!p.startsWith('254')) p = '254' + p;
+      setTimeout(() => window.open(`https://wa.me/${p}?text=${encodeURIComponent(content)}`, '_blank'), idx * 600);
+    });
+
+    showNotification(`Opening ${targets.length} WhatsApp chat(s)...`, 'success');
+    setMessageText(''); setManualNumber(''); setSelectedStudentIds([]);
+  };
+
   // ── CSV export ──────────────────────────────────────────────────────────────
   const handleExportSMS = () => {
     const pending = messageQueue.filter(m => m.status === 'Pending');
@@ -179,28 +239,6 @@ export default function Communication() {
     XLSX.utils.book_append_sheet(wb, ws, 'BulkSMS');
     XLSX.writeFile(wb, `Bulk_SMS_Export_${new Date().toISOString().split('T')[0]}.csv`);
     showNotification('CSV exported — upload to Africa\'s Talking or any bulk SMS platform', 'success');
-  };
-
-  // ── Send all pending via WhatsApp (opens tabs one by one) ──────────────────
-  const handleSendAllWhatsApp = async () => {
-    const pending = messageQueue.filter(m => m.status === 'Pending');
-    if (pending.length === 0) { showNotification('No pending messages to send', 'warning'); return; }
-
-    setIsSendingWA(true);
-    setWaProgress({ current: 0, total: pending.length });
-
-    for (let i = 0; i < pending.length; i++) {
-      const m = pending[i];
-      setWaProgress({ current: i + 1, total: pending.length });
-      openWhatsApp(m.recipient, m.content);
-      // Wait 1.5s between opens so browser doesn't block them
-      await new Promise(r => setTimeout(r, 1500));
-    }
-
-    await logAuditEvent(user.id, user.username, 'Bulk WhatsApp Send', 'MessageQueue', 0, { count: pending.length });
-    showNotification(`Opened ${pending.length} WhatsApp chat(s). Allow pop-ups if the browser blocks them.`, 'success');
-    setIsSendingWA(false);
-    setWaProgress({ current: 0, total: 0 });
   };
 
   // ── Mark all as sent ────────────────────────────────────────────────────────
@@ -297,9 +335,28 @@ export default function Communication() {
 
         {/* Composing Panel */}
         <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div>
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Composing Panel</h3>
-            <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Queue messages then choose how to send them.</p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div>
+              <h3 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Composing Panel</h3>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Compose and send messages to parents.</p>
+            </div>
+            {/* Send Mode Toggle */}
+            <div style={{ display: 'flex', background: 'rgba(255,255,255,0.04)', borderRadius: '8px', padding: '3px', border: '1px solid var(--border-color)' }}>
+              <button
+                type="button"
+                onClick={() => setSendMode('queue')}
+                style={{ padding: '0.25rem 0.65rem', borderRadius: '6px', border: 'none', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600, background: sendMode === 'queue' ? 'var(--color-primary-gradient)' : 'transparent', color: sendMode === 'queue' ? '#fff' : 'var(--text-secondary)', transition: 'all 0.2s' }}
+              >
+                📋 Queue
+              </button>
+              <button
+                type="button"
+                onClick={() => setSendMode('whatsapp')}
+                style={{ padding: '0.25rem 0.65rem', borderRadius: '6px', border: 'none', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600, background: sendMode === 'whatsapp' ? 'linear-gradient(135deg, #25d366, #128c7e)' : 'transparent', color: sendMode === 'whatsapp' ? '#fff' : 'var(--text-secondary)', transition: 'all 0.2s' }}
+              >
+                💬 WhatsApp Direct
+              </button>
+            </div>
           </div>
 
           {/* Mode Tabs */}
@@ -371,21 +428,19 @@ export default function Communication() {
               )}
             </div>
 
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <button type="submit" className="btn btn-primary btn-sm" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}>
+            {sendMode === 'queue' ? (
+              <button type="submit" className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}>
                 <Send size={12} /> Add to Queue
               </button>
-              {!isReadOnly && (
-                <button
-                  type="button"
-                  onClick={handleDirectWhatsApp}
-                  className="btn btn-sm"
-                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem', background: 'linear-gradient(135deg,#25d366,#128c7e)', color: '#fff', border: 'none', borderRadius: '7px', cursor: 'pointer', fontWeight: 600 }}
-                >
-                  💬 Send via WhatsApp
-                </button>
-              )}
-            </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleDirectWhatsApp}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.5rem 1rem', background: 'linear-gradient(135deg, #25d366, #128c7e)', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem', boxShadow: '0 3px 10px rgba(37,211,102,0.3)', transition: 'all 0.2s' }}
+              >
+                <ExternalLink size={13} /> Send via WhatsApp Now
+              </button>
+            )}
           </form>
         </div>
 
@@ -401,23 +456,17 @@ export default function Communication() {
 
             {/* Bulk action row */}
             <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
+              {/* WhatsApp Bulk Send */}
+              <button
+                onClick={handleSendAllWhatsApp}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', padding: '0.25rem 0.55rem', background: 'linear-gradient(135deg, #25d366, #128c7e)', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600, fontSize: '0.72rem', boxShadow: '0 2px 6px rgba(37,211,102,0.25)', whiteSpace: 'nowrap' }}
+                title="Open WhatsApp for each pending message"
+              >
+                💬 WhatsApp All
+              </button>
               <button className="btn btn-secondary btn-sm" onClick={handleExportSMS} title="Download CSV for bulk SMS upload" style={{ fontSize: '0.72rem', padding: '0.25rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
                 <FileSpreadsheet size={12} /> CSV
               </button>
-
-              {/* WhatsApp bulk send */}
-              <button
-                className="btn btn-sm"
-                onClick={handleSendAllWhatsApp}
-                disabled={isSendingWA || pendingCount === 0}
-                title="Open WhatsApp for each pending recipient"
-                style={{ fontSize: '0.72rem', padding: '0.25rem 0.55rem', display: 'flex', alignItems: 'center', gap: '0.2rem', background: 'linear-gradient(135deg,#25d366,#128c7e)', color: '#fff', border: 'none', borderRadius: '6px', cursor: pendingCount === 0 ? 'not-allowed' : 'pointer', opacity: pendingCount === 0 ? 0.5 : 1 }}
-              >
-                {isSendingWA
-                  ? <><RefreshCw size={11} className="animate-spin" /> {waProgress.current}/{waProgress.total}...</>
-                  : <>💬 WhatsApp All ({pendingCount})</>}
-              </button>
-
               {hasATCreds ? (
                 <button className="btn btn-primary btn-sm" onClick={handleSendViaAT} disabled={isSendingAT} style={{ fontSize: '0.72rem', padding: '0.25rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
                   {isSendingAT ? <RefreshCw size={12} className="animate-spin" /> : <Wifi size={12} />}
@@ -492,10 +541,9 @@ export default function Communication() {
                         <WifiOff size={10} /> SMS
                       </button>
                       <button
-                        className="btn btn-secondary btn-sm"
-                        title="Send via WhatsApp (needs internet)"
+                        title="Send via WhatsApp"
                         onClick={() => openWhatsApp(m.recipient, m.content)}
-                        style={{ fontSize: '0.68rem', padding: '0.2rem 0.45rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.2rem', padding: '0.2rem 0.45rem', background: 'linear-gradient(135deg, #25d366, #128c7e)', color: '#fff', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 600, fontSize: '0.68rem' }}
                       >
                         💬 WhatsApp
                       </button>
