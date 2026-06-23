@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, hashPassword, logAuditEvent } from '../db';
 import { useAuth, useNotification } from '../App';
+import { auth } from '../firebase';
+import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
+import { pushAllToFirestore, pullFromFirestore } from '../firebaseSync';
 import { 
   Download, 
   Upload, 
@@ -19,7 +22,11 @@ import {
   Key,
   Eye,
   EyeOff,
-  HardDrive
+  HardDrive,
+  Cloud,
+  CloudOff,
+  CloudUpload,
+  CloudDownload
 } from 'lucide-react';
 
 export default function Settings() {
@@ -30,8 +37,13 @@ export default function Settings() {
   const usersList = useLiveQuery(() => db.users.toArray()) || [];
   const [storageStats, setStorageStats] = useState({ used: 0, total: 0, percentage: 0 });
 
-  // Local navigation tab: 'users' | 'backup' | 'updates' | 'sms' | 'storage'
+  // Local navigation tab: 'users' | 'backup' | 'updates' | 'sms' | 'storage' | 'firebase'
   const [activeSubTab, setActiveSubTab] = useState('users');
+
+  // Firebase Sync State
+  const [fbSyncing, setFbSyncing] = useState(false);
+  const [fbSyncResult, setFbSyncResult] = useState(null);
+  const [newUserEmail, setNewUserEmail] = useState('');
 
   // SMS Gateway state
   const [atUsername, setAtUsername] = useState(() => localStorage.getItem('at_username') || '');
@@ -272,6 +284,7 @@ export default function Settings() {
       <div className="tabs-container">
         <button className={`tab-btn ${activeSubTab === 'users' ? 'active' : ''}`} onClick={() => setActiveSubTab('users')}><Users size={16} /> Users</button>
         <button className={`tab-btn ${activeSubTab === 'backup' ? 'active' : ''}`} onClick={() => setActiveSubTab('backup')}><Database size={16} /> Data</button>
+        <button className={`tab-btn ${activeSubTab === 'firebase' ? 'active' : ''}`} onClick={() => setActiveSubTab('firebase')} style={{ color: activeSubTab === 'firebase' ? undefined : 'var(--color-warning)' }}><Cloud size={16} /> Firebase</button>
         <button className={`tab-btn ${activeSubTab === 'updates' ? 'active' : ''}`} onClick={() => setActiveSubTab('updates')}><RefreshCw size={16} /> Updates</button>
         <button className={`tab-btn ${activeSubTab === 'sms' ? 'active' : ''}`} onClick={() => setActiveSubTab('sms')}><Smartphone size={16} /> SMS</button>
       </div>
@@ -320,6 +333,117 @@ export default function Settings() {
         </div>
       )}
 
+      {activeSubTab === 'firebase' && (
+        <div style={{ display: 'grid', gap: '1rem' }}>
+          {/* Connection status card */}
+          <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+            <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'linear-gradient(135deg, #f5a623, #f0731a)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Cloud size={22} color="#fff" />
+            </div>
+            <div style={{ flex: 1 }}>
+              <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>Firebase Cloud Sync</h3>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Project: <strong>schoolfin254</strong> — data syncs automatically when online.</p>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.3rem 0.75rem', borderRadius: '999px', background: navigator.onLine ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)', border: `1px solid ${navigator.onLine ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}` }}>
+              {navigator.onLine ? <Wifi size={13} style={{ color: 'var(--color-success)' }} /> : <WifiOff size={13} style={{ color: 'var(--color-danger)' }} />}
+              <span style={{ fontSize: '0.72rem', fontWeight: 600, color: navigator.onLine ? 'var(--color-success)' : 'var(--color-danger)' }}>
+                {navigator.onLine ? 'Connected' : 'Offline'}
+              </span>
+            </div>
+          </div>
+
+          {/* Sync actions */}
+          <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <h3 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <Database size={16} className="gradient-text" /> Data Sync Actions
+            </h3>
+
+            {fbSyncResult && (
+              <div style={{ padding: '0.6rem 0.9rem', borderRadius: '8px', background: fbSyncResult.success ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)', border: `1px solid ${fbSyncResult.success ? 'rgba(16,185,129,0.25)' : 'rgba(239,68,68,0.25)'}`, fontSize: '0.78rem', color: fbSyncResult.success ? 'var(--color-success)' : 'var(--color-danger)' }}>
+                {fbSyncResult.success
+                  ? `✅ ${fbSyncResult.type === 'push' ? `Uploaded ${fbSyncResult.totalPushed} records to Firebase` : `Downloaded ${fbSyncResult.totalPulled} records from Firebase`}`
+                  : `❌ Sync failed: ${fbSyncResult.reason}`
+                }
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              {/* Upload */}
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: '10px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.25rem' }}>
+                  <CloudUpload size={16} style={{ color: 'var(--color-primary)' }} />
+                  <strong style={{ fontSize: '0.85rem' }}>Upload to Cloud</strong>
+                </div>
+                <p style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Push all local data (students, fees, payments) to Firebase so other devices can access it.</p>
+                <button
+                  className="btn btn-primary btn-sm"
+                  disabled={fbSyncing || !navigator.onLine}
+                  onClick={async () => {
+                    setFbSyncing(true); setFbSyncResult(null);
+                    const r = await pushAllToFirestore();
+                    setFbSyncResult({ ...r, type: 'push' });
+                    setFbSyncing(false);
+                    if (r.success) showNotification(`✅ Uploaded ${r.totalPushed} records to Firebase`, 'success');
+                    else showNotification('Upload failed — check your connection', 'danger');
+                  }}
+                  style={{ marginTop: 'auto' }}
+                >
+                  {fbSyncing ? <><RefreshCw size={12} /> Uploading...</> : <><CloudUpload size={12} /> Upload Now</>}
+                </button>
+              </div>
+
+              {/* Download */}
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: '10px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.25rem' }}>
+                  <CloudDownload size={16} style={{ color: 'var(--color-success)' }} />
+                  <strong style={{ fontSize: '0.85rem' }}>Download from Cloud</strong>
+                </div>
+                <p style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Pull latest data from Firebase into this device. Useful when setting up a new device.</p>
+                <button
+                  className="btn btn-success btn-sm"
+                  disabled={fbSyncing || !navigator.onLine}
+                  onClick={async () => {
+                    setFbSyncing(true); setFbSyncResult(null);
+                    const r = await pullFromFirestore();
+                    setFbSyncResult({ ...r, type: 'pull' });
+                    setFbSyncing(false);
+                    if (r.success) showNotification(`✅ Downloaded ${r.totalPulled} records from Firebase`, 'success');
+                    else showNotification('Download failed — check your connection', 'danger');
+                  }}
+                  style={{ marginTop: 'auto' }}
+                >
+                  {fbSyncing ? <><RefreshCw size={12} /> Downloading...</> : <><CloudDownload size={12} /> Download Now</>}
+                </button>
+              </div>
+            </div>
+
+            {!navigator.onLine && (
+              <div style={{ padding: '0.5rem 0.9rem', background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.2)', borderRadius: '8px', fontSize: '0.75rem', color: 'var(--color-warning)' }}>
+                ⚠ You are offline. Connect to the internet to sync with Firebase.
+              </div>
+            )}
+          </div>
+
+          {/* How it works */}
+          <div className="glass-panel" style={{ padding: '1.25rem' }}>
+            <h3 style={{ fontSize: '0.9rem', fontWeight: 700, marginBottom: '0.75rem' }}>How Firebase Sync Works</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {[
+                { icon: '🟢', text: 'When online, login automatically pulls the latest data from Firebase.' },
+                { icon: '☁️', text: 'Use "Upload Now" after entering data on one device to push it to the cloud.' },
+                { icon: '📲', text: 'On a new device, click "Download Now" after login to get all data.' },
+                { icon: '🔒', text: 'All data is secured under your Firebase project (schoolfin254) — only you have access.' },
+              ].map((item, i) => (
+                <div key={i} style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  <span>{item.icon}</span>
+                  <span>{item.text}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {activeSubTab === 'updates' && (
         <div className="glass-panel" style={{ padding: '1.5rem' }}>
           <h3>System Version {APP_VERSION}</h3>
@@ -331,17 +455,40 @@ export default function Settings() {
       {showAddUserModal && (
         <div className="modal-overlay">
           <div className="modal-content">
+            <div className="modal-header">
+              <h3 style={{ fontSize: '1rem' }}>Add Staff Account</h3>
+              <button onClick={() => setShowAddUserModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><X size={18} /></button>
+            </div>
             <form onSubmit={handleCreateUser}>
-              <h3>Add User</h3>
-              <input value={newUsername} onChange={e => setNewUsername(e.target.value)} placeholder="Username" required />
-              <input type="password" value={newUserPass} onChange={e => setNewUserPass(e.target.value)} placeholder="Password" required />
-              <select value={newUserRole} onChange={e => setNewUserRole(e.target.value)}>
-                <option value="Super Admin">Super Admin</option>
-                <option value="Accountant">Accountant</option>
-                <option value="Secretary">Secretary</option>
-              </select>
-              <button type="submit">Save</button>
-              <button type="button" onClick={() => setShowAddUserModal(false)}>Close</button>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div className="form-group">
+                  <label>Username / Display Name</label>
+                  <input value={newUsername} onChange={e => setNewUsername(e.target.value)} placeholder="e.g. Mary Secretary" required />
+                </div>
+                <div className="form-group">
+                  <label>Work Email <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(for Firebase login)</span></label>
+                  <input type="email" value={newUserEmail} onChange={e => setNewUserEmail(e.target.value)} placeholder="mary@yourschool.com" />
+                  <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Required for cloud login. Leave blank for local-only access.</span>
+                </div>
+                <div className="form-group">
+                  <label>Password</label>
+                  <input type="password" value={newUserPass} onChange={e => setNewUserPass(e.target.value)} placeholder="Minimum 6 characters" required />
+                </div>
+                <div className="form-group">
+                  <label>Role</label>
+                  <select value={newUserRole} onChange={e => setNewUserRole(e.target.value)}>
+                    <option value="Super Admin">Super Admin (full access)</option>
+                    <option value="Finance Officer">Finance Officer</option>
+                    <option value="Accountant">Accountant</option>
+                    <option value="Secretary">Secretary (students & fees only)</option>
+                    <option value="Read-Only Auditor">Read-Only Auditor</option>
+                  </select>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setShowAddUserModal(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary"><UserPlus size={13} /> Create Account</button>
+              </div>
             </form>
           </div>
         </div>
