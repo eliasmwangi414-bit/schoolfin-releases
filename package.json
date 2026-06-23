@@ -22,7 +22,7 @@
       "owner": "eliasmwangi414-bit",
       "repo": "schoolfin-releases",
       "private": false,
-      "releaseType": "release"
+      "releaseType": "draft"
     },
     "directories": {
       "output": "release"

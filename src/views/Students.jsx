@@ -181,7 +181,93 @@ export default function Students() {
   // Check selected grade has fee structure set
   const selectedGradeHasFees = formClass ? !!getFeeStructureForGrade(formClass) : null;
 
-  // ── Excel / CSV Import ──────────────────────────────────────────────────────
+  // ── Smart Excel / CSV Import (any format) ──────────────────────────────────
+
+  // All known aliases for each field — the more the better
+  const FIELD_ALIASES = {
+    admissionNumber: [
+      'adm no', 'adm number', 'admno', 'admission no', 'admission number',
+      'admission', 'reg no', 'reg number', 'registration no', 'registration number',
+      'student no', 'student id', 'id', 'no', 'number', 'roll no', 'roll number',
+      'index no', 'index number', 'ref no', 'ref', 'student number'
+    ],
+    fullName: [
+      'full name', 'name', 'student name', 'pupil name', 'learner name',
+      'student', 'names', 'fullname', 'surname', 'first name', 'lastname',
+      'child name', 'pupil', 'learner'
+    ],
+    classGrade: [
+      'class', 'grade', 'class grade', 'form', 'year', 'level', 'stream',
+      'class name', 'grade name', 'classroom', 'section', 'standard',
+      'classgrade', 'gradeclass', 'current class', 'current grade'
+    ],
+    parentContact: [
+      'parent contact', 'contact', 'phone', 'mobile', 'tel', 'telephone',
+      'parent phone', 'guardian phone', 'parent mobile', 'guardian mobile',
+      'parent no', 'contact no', 'phone no', 'mobile no', 'cell',
+      'parent', 'guardian', 'emergency contact', 'parent tel', 'guardian tel'
+    ],
+  };
+
+  // Normalize a string for fuzzy matching
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  // Find best field match for a given column header
+  const detectField = (header) => {
+    const n = norm(header);
+    if (!n) return null;
+    for (const [field, aliases] of Object.entries(FIELD_ALIASES)) {
+      for (const alias of aliases) {
+        if (norm(alias) === n) return field; // exact match
+      }
+    }
+    // Partial / contains match
+    for (const [field, aliases] of Object.entries(FIELD_ALIASES)) {
+      for (const alias of aliases) {
+        const na = norm(alias);
+        if (n.includes(na) || na.includes(n)) return field;
+      }
+    }
+    return null;
+  };
+
+  // Normalize any grade string to our system's grade names
+  const normalizeGrade = (raw) => {
+    if (!raw) return '';
+    const s = String(raw).trim();
+    // Direct match
+    if (SCHOOL_GRADES.includes(s)) return s;
+    const low = s.toLowerCase().replace(/\s+/g, ' ').trim();
+    // PP variations
+    if (/^(pp|pre|pre-?primary|preprimary|nursery|baby|reception)\s*1$/i.test(low)) return 'PP1';
+    if (/^(pp|pre|pre-?primary|preprimary|nursery|middle)\s*2$/i.test(low)) return 'PP2';
+    if (/^(pp|pre|pre-?primary|preprimary|nursery|top|upper)\s*3$/i.test(low)) return 'PP3';
+    // Grade 1-8
+    for (let g = 1; g <= 8; g++) {
+      const patterns = [
+        new RegExp(`^(grade|gr|std|standard|class|cl|form|yr|year)\\s*0?${g}$`, 'i'),
+        new RegExp(`^0?${g}$`),
+      ];
+      if (patterns.some(p => p.test(low))) return `Grade ${g}`;
+    }
+    return s; // return as-is, let validation handle it
+  };
+
+  // Find header row — scan first 10 rows for the row with most recognized field headers
+  const findHeaderRow = (rows) => {
+    let bestRow = 0, bestScore = 0;
+    for (let i = 0; i < Math.min(10, rows.length); i++) {
+      const score = Object.values(rows[i]).filter(v => detectField(String(v))).length;
+      if (score > bestScore) { bestScore = score; bestRow = i; }
+    }
+    return bestRow;
+  };
+
+  const [columnMapping, setColumnMapping] = useState({}); // { excelCol -> systemField }
+  const [rawHeaders, setRawHeaders] = useState([]);
+  const [rawData, setRawData] = useState([]);
+  const [showMappingStep, setShowMappingStep] = useState(false);
+
   const handleFileUpload = (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -191,52 +277,80 @@ export default function Students() {
       try {
         const wb = XLSX.read(evt.target.result, { type: 'array' });
         const ws = wb.Sheets[wb.SheetNames[0]];
-        const raw = XLSX.utils.sheet_to_json(ws, { defval: '' });
 
-        // Normalize headers (case/space insensitive)
-        const normalize = (k) => k.toLowerCase().replace(/[^a-z]/g, '');
-        const FIELD_MAP = {
-          admissionno: 'admissionNumber',
-          admno: 'admissionNumber',
-          admissionnumber: 'admissionNumber',
-          fullname: 'fullName',
-          name: 'fullName',
-          studentname: 'fullName',
-          class: 'classGrade',
-          grade: 'classGrade',
-          classgrade: 'classGrade',
-          parentcontact: 'parentContact',
-          contact: 'parentContact',
-          phone: 'parentContact',
-          mobile: 'parentContact',
-        };
+        // Read all rows as arrays (to detect header row position)
+        const allRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+        if (allRows.length < 2) {
+          showNotification('The sheet appears to be empty.', 'danger');
+          return;
+        }
 
-        const parsed = raw.map((row, i) => {
-          const mapped = {};
-          for (const [k, v] of Object.entries(row)) {
-            const canonical = FIELD_MAP[normalize(k)];
-            if (canonical) mapped[canonical] = String(v).trim();
+        // Find which row is the header row
+        const headerRowIdx = findHeaderRow(allRows);
+        const headers = allRows[headerRowIdx].map(h => String(h).trim()).filter(Boolean);
+
+        // Auto-detect field mapping from headers
+        const autoMapping = {};
+        headers.forEach(h => {
+          const field = detectField(h);
+          if (field && !Object.values(autoMapping).includes(field)) {
+            autoMapping[h] = field;
           }
-          const errors = [];
-          if (!mapped.admissionNumber) errors.push('Missing Admission No');
-          if (!mapped.fullName) errors.push('Missing Full Name');
-          if (!mapped.classGrade) errors.push('Missing Class');
-          if (!mapped.parentContact) errors.push('Missing Contact');
-          if (mapped.classGrade && !SCHOOL_GRADES.includes(mapped.classGrade)) errors.push(`Unknown class "${mapped.classGrade}"`);
-          return { ...mapped, _row: i + 2, _errors: errors, _valid: errors.length === 0 };
         });
 
-        const valid = parsed.filter(r => r._valid);
-        const invalid = parsed.filter(r => !r._valid);
-        setImportRows(parsed);
-        setImportErrors(invalid);
+        // Data rows come after header row
+        const dataRows = allRows.slice(headerRowIdx + 1).filter(row =>
+          row.some(cell => String(cell).trim() !== '')
+        );
+
+        setRawHeaders(headers);
+        setRawData(dataRows);
+        setColumnMapping(autoMapping);
+        setShowMappingStep(true);
         setShowImportModal(true);
       } catch (err) {
-        showNotification('Could not read file. Make sure it is a valid .xlsx or .csv file.', 'danger');
+        console.error(err);
+        showNotification('Could not read file. Ensure it is .xlsx, .xls, or .csv.', 'danger');
       }
     };
     reader.readAsArrayBuffer(file);
   };
+
+  // Apply column mapping to raw data and build import rows
+  const applyMapping = () => {
+    const parsed = rawData.map((row, i) => {
+      const mapped = {};
+      rawHeaders.forEach((h, idx) => {
+        const field = columnMapping[h];
+        if (field) mapped[field] = String(row[idx] ?? '').trim();
+      });
+
+      // Normalize grade
+      if (mapped.classGrade) mapped.classGrade = normalizeGrade(mapped.classGrade);
+
+      // Auto-generate admission number if missing
+      if (!mapped.admissionNumber || mapped.admissionNumber === '') {
+        mapped.admissionNumber = `IMP-${new Date().getFullYear()}-${String(i + 1).padStart(4, '0')}`;
+      }
+      // Default contact if missing
+      if (!mapped.parentContact || mapped.parentContact === '') {
+        mapped.parentContact = 'N/A';
+      }
+
+      const errors = [];
+      if (!mapped.fullName) errors.push('Missing Name');
+      if (!mapped.classGrade) errors.push('Missing Class');
+      if (mapped.classGrade && !SCHOOL_GRADES.includes(mapped.classGrade))
+        errors.push(`Unknown class: "${mapped.classGrade}"`);
+
+      return { ...mapped, _row: i + 2 + rawHeaders.length, _errors: errors, _valid: errors.length === 0 };
+    });
+
+    setImportRows(parsed);
+    setImportErrors(parsed.filter(r => !r._valid));
+    setShowMappingStep(false);
+  };
+
 
   const handleConfirmImport = async () => {
     const validRows = importRows.filter(r => r._valid);
@@ -530,38 +644,92 @@ export default function Students() {
         </div>
       )}
 
-      {/* Excel Import Preview Modal */}
-      {showImportModal && (
+      {/* Excel Import Modal — Step 1: Column Mapping */}
+      {showImportModal && showMappingStep && (
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ maxWidth: '680px', width: '95vw' }}>
+            <div className="modal-header">
+              <h3 style={{ fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <FileSpreadsheet size={17} className="gradient-text" /> Step 1 — Confirm Column Mapping
+              </h3>
+              <button onClick={() => { setShowImportModal(false); setShowMappingStep(false); }} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                The system auto-detected these column mappings from your file. Review and correct any that are wrong, then click <strong>Continue</strong>.
+              </p>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                {rawHeaders.map(header => (
+                  <div key={header} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', alignItems: 'center', padding: '0.5rem 0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                    <div>
+                      <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Excel Column</span>
+                      <p style={{ fontSize: '0.82rem', fontWeight: 600, marginTop: '0.1rem' }}>{header}</p>
+                    </div>
+                    <div>
+                      <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Maps To</span>
+                      <select
+                        value={columnMapping[header] || ''}
+                        onChange={e => setColumnMapping(prev => ({ ...prev, [header]: e.target.value || undefined }))}
+                        style={{ marginTop: '0.1rem', fontSize: '0.8rem', padding: '0.3rem 0.5rem',
+                          borderColor: columnMapping[header] ? 'rgba(99,102,241,0.4)' : 'rgba(255,255,255,0.1)',
+                          background: columnMapping[header] ? 'rgba(99,102,241,0.08)' : undefined }}
+                      >
+                        <option value="">— Skip this column —</option>
+                        <option value="admissionNumber">Admission Number</option>
+                        <option value="fullName">Full Name</option>
+                        <option value="classGrade">Class / Grade</option>
+                        <option value="parentContact">Parent Contact</option>
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ padding: '0.5rem 0.75rem', background: 'rgba(99,102,241,0.06)', border: '1px solid rgba(99,102,241,0.15)', borderRadius: '8px', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                💡 <strong>Full Name</strong> and <strong>Class</strong> are required. Admission No and Contact will be auto-generated if not mapped.
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => { setShowImportModal(false); setShowMappingStep(false); }}>Cancel</button>
+              <button type="button" className="btn btn-primary" onClick={applyMapping}
+                disabled={!Object.values(columnMapping).includes('fullName') || !Object.values(columnMapping).includes('classGrade')}>
+                Continue →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Excel Import Modal — Step 2: Preview & Confirm */}
+      {showImportModal && !showMappingStep && (
         <div className="modal-overlay">
           <div className="modal-content" style={{ maxWidth: '780px', width: '95vw' }}>
             <div className="modal-header">
               <h3 style={{ fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <FileSpreadsheet size={17} className="gradient-text" /> Excel Import Preview
+                <FileSpreadsheet size={17} className="gradient-text" /> Step 2 — Preview & Import
               </h3>
               <button onClick={() => setShowImportModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
                 <X size={18} />
               </button>
             </div>
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-
-              {/* Summary */}
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <div style={{ padding: '0.5rem 0.9rem', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.25)', borderRadius: '8px', fontSize: '0.8rem', color: 'var(--color-success)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <CheckCircle size={14} /> <strong>{importRows.filter(r => r._valid).length}</strong> valid rows ready to import
+                  <CheckCircle size={14} /> <strong>{importRows.filter(r => r._valid).length}</strong> students ready to import
                 </div>
                 {importErrors.length > 0 && (
                   <div style={{ padding: '0.5rem 0.9rem', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)', borderRadius: '8px', fontSize: '0.8rem', color: 'var(--color-danger)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <AlertCircle size={14} /> <strong>{importErrors.length}</strong> rows with errors (will be skipped)
                   </div>
                 )}
+                <button className="btn btn-secondary btn-sm" onClick={() => { setShowMappingStep(true); }} style={{ fontSize: '0.75rem' }}>
+                  ← Fix Column Mapping
+                </button>
               </div>
 
-              {/* Column format hint */}
-              <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.6rem 0.9rem', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                📋 <strong>Expected columns:</strong> <code>Admission No</code>, <code>Full Name</code>, <code>Class</code>, <code>Parent Contact</code> — column order does not matter.
-              </div>
-
-              {/* Preview table */}
               <div style={{ maxHeight: '340px', overflowY: 'auto' }}>
                 <table style={{ fontSize: '0.78rem' }}>
                   <thead>
@@ -578,10 +746,10 @@ export default function Students() {
                     {importRows.map((row, i) => (
                       <tr key={i} style={{ opacity: row._valid ? 1 : 0.55 }}>
                         <td style={{ color: 'var(--text-muted)' }}>#{row._row}</td>
-                        <td style={{ fontWeight: 600 }}>{row.admissionNumber || '—'}</td>
+                        <td style={{ fontWeight: 600, fontSize: '0.72rem' }}>{row.admissionNumber || '—'}</td>
                         <td>{row.fullName || '—'}</td>
                         <td>{row.classGrade || '—'}</td>
-                        <td>{row.parentContact || '—'}</td>
+                        <td style={{ fontSize: '0.72rem' }}>{row.parentContact || '—'}</td>
                         <td>
                           {row._valid
                             ? <span className="badge badge-success" style={{ fontSize: '0.65rem' }}>Ready</span>
@@ -597,13 +765,12 @@ export default function Students() {
               </div>
             </div>
             <div className="modal-footer">
-              <button type="button" className="btn btn-secondary" onClick={() => setShowImportModal(false)} style={{ fontSize: '0.82rem' }}>Cancel</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowImportModal(false)}>Cancel</button>
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={handleConfirmImport}
                 disabled={importing || importRows.filter(r => r._valid).length === 0}
-                style={{ fontSize: '0.82rem' }}
               >
                 {importing ? 'Importing...' : `Import ${importRows.filter(r => r._valid).length} Students`}
               </button>
