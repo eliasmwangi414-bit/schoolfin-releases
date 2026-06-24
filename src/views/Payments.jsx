@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, logAuditEvent } from '../db';
+import { db, logAuditEvent, getSetting } from '../db';
 import { useAuth, useNotification } from '../App';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -23,6 +23,16 @@ export default function Payments() {
   const payments = useLiveQuery(() => db.payments.toArray()) || [];
   const students = useLiveQuery(() => db.students.toArray()) || [];
   const feeStructures = useLiveQuery(() => db.fee_structures.toArray()) || [];
+  const studentTermFees = useLiveQuery(() => db.student_term_fees.toArray()) || [];
+  const termsList = useLiveQuery(() => db.terms.toArray()) || [];
+
+  const [activeTermId, setActiveTermId] = useState(null);
+  useEffect(() => {
+    getSetting('activeTermId').then(id => {
+      setActiveTermId(id);
+      if (id) setFormTermId(id);
+    });
+  }, []);
 
   // View States
   const [searchTerm, setSearchTerm] = useState('');
@@ -30,6 +40,7 @@ export default function Payments() {
 
   // Form States
   const [formStudentId, setFormStudentId] = useState('');
+  const [formTermId, setFormTermId] = useState('');
   const [formAmount, setFormAmount] = useState('');
   const [formDate, setFormDate] = useState(new Date().toISOString().split('T')[0]);
   const [formMethod, setFormMethod] = useState('M-Pesa');
@@ -59,10 +70,8 @@ export default function Payments() {
 
   // Calculate current balances to show in student selection dropdown
   const studentsWithBalance = students.map(student => {
-    const fs = feeStructures.find(f => f.id === student.feeStructureId);
-    const baseDue = fs ? fs.totalAmount : 0;
-    const adjustments = student.feeAdjustments || 0;
-    const totalDue = Math.max(0, baseDue - adjustments);
+    const termFees = studentTermFees.filter(f => f.studentId === student.id);
+    const totalDue = termFees.reduce((sum, f) => sum + f.amountDue, 0);
     const studentPayments = payments.filter(p => p.studentId === student.id);
     const totalPaid = studentPayments.reduce((sum, p) => sum + p.amount, 0);
     const balance = Math.max(0, totalDue - totalPaid);
@@ -82,13 +91,13 @@ export default function Payments() {
     });
 
     const student = students.find(s => s.id === pay.studentId);
-    const fs = student ? feeStructures.find(f => f.id === student.feeStructureId) : null;
-    const baseDue = fs ? fs.totalAmount : 0;
-    const adjustments = student ? (student.feeAdjustments || 0) : 0;
-    const totalDue = Math.max(0, baseDue - adjustments);
+    const termFees = studentTermFees.filter(f => f.studentId === pay.studentId);
+    const totalDue = termFees.reduce((sum, f) => sum + f.amountDue, 0);
     const studentPayments = payments.filter(p => p.studentId === pay.studentId && new Date(p.date) <= new Date(pay.date));
     const totalPaidToDate = studentPayments.reduce((sum, p) => sum + p.amount, 0);
     const remainingBalance = Math.max(0, totalDue - totalPaidToDate);
+
+    const termName = termsList.find(t => t.id === pay.termId)?.name || 'Unknown Term';
 
     // Styling
     doc.setFillColor(15, 17, 26);
@@ -123,7 +132,7 @@ export default function Payments() {
     doc.text(`Name: ${pay.studentName}`, 14, 60);
     doc.text(`Admission Number: ${pay.admissionNumber}`, 14, 64);
     doc.text(`Class/Grade: ${pay.classGrade}`, 14, 68);
-    doc.text(`Fee Plan: ${fs ? fs.name : 'N/A'}`, 14, 72);
+    doc.text(`Paid For Term: ${termName}`, 14, 72);
 
     // Receipt Payment Details Table
     autoTable(doc, {
@@ -192,6 +201,7 @@ export default function Payments() {
 
       const paymentRecord = {
         studentId: Number(formStudentId),
+        termId: Number(formTermId) || activeTermId,
         amount: amountNum,
         date: formDate,
         method: formMethod,
@@ -213,6 +223,7 @@ export default function Payments() {
 
       // Reset
       setFormStudentId('');
+      if (activeTermId) setFormTermId(activeTermId);
       setFormAmount('');
       setFormReference('');
       setFormDescription('');
@@ -328,6 +339,23 @@ export default function Payments() {
                     {studentsWithBalance.map(s => (
                       <option key={s.id} value={s.id}>
                         {s.fullName} ({s.admissionNumber}) — Arrears: {formatCurrency(s.balance)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                
+                <div className="form-group">
+                  <label htmlFor="termSelect">Academic Term (Paying For)</label>
+                  <select 
+                    id="termSelect"
+                    value={formTermId} 
+                    onChange={(e) => setFormTermId(e.target.value)}
+                    required
+                  >
+                    <option value="">Select Term...</option>
+                    {termsList.map(t => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} {activeTermId === t.id ? '(Active)' : ''}
                       </option>
                     ))}
                   </select>

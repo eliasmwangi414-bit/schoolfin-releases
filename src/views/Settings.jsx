@@ -28,7 +28,8 @@ import {
   CloudUpload,
   CloudDownload,
   Copy,
-  Link
+  Link,
+  Calendar
 } from 'lucide-react';
 
 // ── Inline helper: shows this school's unique cloud ID ─────────────────────
@@ -129,6 +130,15 @@ export default function Settings() {
 
   // Database Queries
   const usersList = useLiveQuery(() => db.users.toArray()) || [];
+  const termsList = useLiveQuery(() => db.terms.toArray()) || [];
+  const [activeTermId, setActiveTermId] = useState(null);
+  useEffect(() => {
+    const fetchActiveTerm = async () => {
+      const id = await getSetting('activeTermId');
+      setActiveTermId(id);
+    };
+    fetchActiveTerm();
+  }, []);
   const [storageStats, setStorageStats] = useState({ used: 0, total: 0, percentage: 0 });
 
   // Local navigation tab: 'users' | 'backup' | 'updates' | 'sms' | 'storage' | 'firebase'
@@ -151,6 +161,9 @@ export default function Settings() {
   const [newUsername, setNewUsername] = useState('');
   const [newUserRole, setNewUserRole] = useState('Accountant');
   const [newUserPass, setNewUserPass] = useState('');
+
+  // Term Creation State
+  const [newTermName, setNewTermName] = useState('');
 
   // Handle deleting a user account
   const handleDeleteUser = async (targetUser) => {
@@ -219,6 +232,66 @@ export default function Settings() {
     } catch(err) {
       console.error(err);
       showNotification('Failed to create user account', 'danger');
+    }
+  };
+
+  // Create a new Academic Term
+  const handleCreateTerm = async (e) => {
+    e.preventDefault();
+    if (!newTermName.trim()) return;
+    try {
+      await db.terms.add({
+        name: newTermName.trim(),
+        isLegacy: false,
+        createdAt: new Date().toISOString()
+      });
+      showNotification('Academic term created', 'success');
+      setNewTermName('');
+    } catch (err) {
+      console.error(err);
+      showNotification('Failed to create term', 'danger');
+    }
+  };
+
+  // Set an Academic Term as Active (generates fee bills)
+  const handleSetActiveTerm = async (termId) => {
+    if (!window.confirm("Setting a new active term will bill the current fee pricing to all enrolled students. Proceed?")) return;
+    
+    try {
+      const allStudents = await db.students.toArray();
+      const allFeeStructures = await db.fee_structures.toArray();
+      const existingFees = await db.student_term_fees.where('termId').equals(termId).toArray();
+      const existingStudentIds = new Set(existingFees.map(f => f.studentId));
+
+      let addedCount = 0;
+      for (const student of allStudents) {
+        if (!student.feeStructureId || existingStudentIds.has(student.id)) continue;
+        
+        const fs = allFeeStructures.find(f => f.id === student.feeStructureId);
+        if (!fs) continue;
+        
+        const baseDue = fs.totalAmount;
+        const adjustments = student.feeAdjustments || 0;
+        const amountDue = Math.max(0, baseDue - adjustments);
+        
+        await db.student_term_fees.add({
+          studentId: student.id,
+          termId: termId,
+          feeStructureId: fs.id,
+          originalAmount: baseDue,
+          feeAdjustments: adjustments,
+          amountDue: amountDue,
+          createdAt: new Date().toISOString()
+        });
+        addedCount++;
+      }
+      
+      await setSetting('activeTermId', termId);
+      setActiveTermId(termId);
+      showNotification(`Active term set. Billed ${addedCount} students for this term.`, 'success');
+    } catch (err) {
+      console.error(err);
+      showNotification('Failed to set active term', 'danger');
     }
   };
 
@@ -371,6 +444,7 @@ export default function Settings() {
 
       <div className="tabs-container">
         <button className={`tab-btn ${activeSubTab === 'users' ? 'active' : ''}`} onClick={() => setActiveSubTab('users')}><Users size={16} /> Users</button>
+        <button className={`tab-btn ${activeSubTab === 'terms' ? 'active' : ''}`} onClick={() => setActiveSubTab('terms')}><Calendar size={16} /> Terms</button>
         <button className={`tab-btn ${activeSubTab === 'backup' ? 'active' : ''}`} onClick={() => setActiveSubTab('backup')}><Database size={16} /> Data</button>
         <button className={`tab-btn ${activeSubTab === 'firebase' ? 'active' : ''}`} onClick={() => setActiveSubTab('firebase')} style={{ color: activeSubTab === 'firebase' ? undefined : 'var(--color-warning)' }}><Cloud size={16} /> Firebase</button>
         <button className={`tab-btn ${activeSubTab === 'updates' ? 'active' : ''}`} onClick={() => setActiveSubTab('updates')}><RefreshCw size={16} /> Updates</button>
@@ -404,6 +478,37 @@ export default function Settings() {
                 ))}
              </tbody>
            </table>
+        </div>
+      )}
+
+      {activeSubTab === 'terms' && (
+        <div className="glass-panel" style={{ padding: '1.5rem', maxWidth: '600px' }}>
+          <div style={{ marginBottom: '1.5rem' }}>
+            <h3 style={{ marginBottom: '0.5rem' }}>Academic Terms</h3>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Manage school terms and progress the system forward. Setting an Active Term locks in fees for all students.</p>
+          </div>
+          <form onSubmit={handleCreateTerm} style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem' }}>
+            <input value={newTermName} onChange={e => setNewTermName(e.target.value)} placeholder="e.g. Term 2 - 2026" required style={{ flex: 1 }} />
+            <button type="submit" className="btn btn-primary">Create Term</button>
+          </form>
+          <table>
+            <thead><tr><th>Term Name</th><th>Created</th><th>Status / Actions</th></tr></thead>
+            <tbody>
+              {termsList.map(term => (
+                <tr key={term.id}>
+                  <td style={{ fontWeight: 600 }}>{term.name} {term.isLegacy && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(Legacy)</span>}</td>
+                  <td style={{ fontSize: '0.8rem' }}>{new Date(term.createdAt).toLocaleDateString()}</td>
+                  <td>
+                    {activeTermId === term.id ? (
+                      <span className="badge badge-success" style={{ padding: '0.4rem 0.8rem' }}>Active Term</span>
+                    ) : (
+                      <button className="btn btn-secondary btn-sm" onClick={() => handleSetActiveTerm(term.id)}>Set as Active</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 

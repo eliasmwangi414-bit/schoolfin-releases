@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import * as XLSX from 'xlsx';
-import { db, logAuditEvent } from '../db';
+import { db, logAuditEvent, getSetting } from '../db';
 import { useAuth, useNotification } from '../App';
 import { SCHOOL_GRADES } from './Fees';
 import {
@@ -28,6 +28,13 @@ export default function Students() {
   const students = useLiveQuery(() => db.students.toArray()) || [];
   const feeStructures = useLiveQuery(() => db.fee_structures.toArray()) || [];
   const payments = useLiveQuery(() => db.payments.toArray()) || [];
+  const studentTermFees = useLiveQuery(() => db.student_term_fees.toArray()) || [];
+  const termsList = useLiveQuery(() => db.terms.toArray()) || [];
+
+  const [activeTermId, setActiveTermId] = useState(null);
+  useEffect(() => {
+    getSetting('activeTermId').then(id => setActiveTermId(id));
+  }, []);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [classFilter, setClassFilter] = useState('');
@@ -57,12 +64,16 @@ export default function Students() {
 
   const studentsWithFinance = students.map(student => {
     const fs = getFeeStructureForGrade(student.classGrade);
-    const baseDue = fs ? fs.totalAmount : 0;
-    const adjustments = student.feeAdjustments || 0;
-    const totalDue = Math.max(0, baseDue - adjustments);
+    const termFees = studentTermFees.filter(f => f.studentId === student.id);
+    const totalDue = termFees.reduce((sum, f) => sum + f.amountDue, 0);
     const studentPayments = payments.filter(p => p.studentId === student.id);
     const totalPaid = studentPayments.reduce((sum, p) => sum + p.amount, 0);
     const balance = Math.max(0, totalDue - totalPaid);
+    
+    // Fallbacks for display
+    const baseDue = fs ? fs.totalAmount : 0;
+    const adjustments = student.feeAdjustments || 0;
+    
     let status = 'Unpaid';
     if (totalPaid > 0) status = balance === 0 ? 'Fully Paid' : 'Partially Paid';
     return {
@@ -74,6 +85,7 @@ export default function Students() {
       balance,
       status,
       paymentsList: studentPayments,
+      termFeesList: termFees,
       feeStructureName: fs ? fs.name : 'No Pricing Set',
       feeStructureId: fs ? fs.id : null
     };
@@ -139,12 +151,39 @@ export default function Students() {
 
       if (editingStudent) {
         await db.students.update(editingStudent.id, studentData);
+        if (activeTermId && fs) {
+          const existingFees = await db.student_term_fees.where('studentId').equals(editingStudent.id).toArray();
+          const activeTermFee = existingFees.find(f => f.termId === activeTermId);
+          const amountDue = Math.max(0, fs.totalAmount - studentData.feeAdjustments);
+          if (activeTermFee) {
+            await db.student_term_fees.update(activeTermFee.id, {
+              feeStructureId: fs.id,
+              originalAmount: fs.totalAmount,
+              feeAdjustments: studentData.feeAdjustments,
+              amountDue: amountDue
+            });
+          } else {
+            await db.student_term_fees.add({
+              studentId: editingStudent.id, termId: activeTermId, feeStructureId: fs.id,
+              originalAmount: fs.totalAmount, feeAdjustments: studentData.feeAdjustments,
+              amountDue: amountDue, createdAt: new Date().toISOString()
+            });
+          }
+        }
         await logAuditEvent(user.id, user.username, 'Update Student', 'Student', editingStudent.id, { admissionNumber: formAdmNo });
         showNotification('Student details updated', 'success');
       } else {
         const existing = await db.students.where('admissionNumber').equalsIgnoreCase(formAdmNo.trim()).first();
         if (existing) { showNotification('Admission number already exists', 'danger'); return; }
         const newId = await db.students.add({ ...studentData, createdAt: new Date().toISOString() });
+        if (activeTermId && fs) {
+          await db.student_term_fees.add({
+            studentId: newId, termId: activeTermId, feeStructureId: fs.id,
+            originalAmount: fs.totalAmount, feeAdjustments: studentData.feeAdjustments,
+            amountDue: Math.max(0, fs.totalAmount - studentData.feeAdjustments),
+            createdAt: new Date().toISOString()
+          });
+        }
         await logAuditEvent(user.id, user.username, 'Register Student', 'Student', newId, { admissionNumber: formAdmNo });
         showNotification('Student registered successfully', 'success');
       }
@@ -591,11 +630,11 @@ export default function Students() {
               {/* Finance Summary */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '0.75rem' }}>
                 {[
-                  { label: 'Base Fee', value: selectedStudent.baseDue, color: 'var(--text-primary)' },
-                  { label: 'Exemptions', value: selectedStudent.adjustments, color: 'var(--color-warning)' },
-                  { label: 'Fees Due', value: selectedStudent.totalDue, color: 'var(--text-primary)' },
+                  { label: 'Current Base Fee', value: selectedStudent.baseDue, color: 'var(--text-primary)' },
+                  { label: 'Current Exemptions', value: selectedStudent.adjustments, color: 'var(--color-warning)' },
+                  { label: 'Total Due (All Terms)', value: selectedStudent.totalDue, color: 'var(--text-primary)' },
                   { label: 'Total Paid', value: selectedStudent.totalPaid, color: 'var(--color-success)' },
-                  { label: 'Balance', value: selectedStudent.balance, color: selectedStudent.balance > 0 ? 'var(--color-danger)' : 'var(--text-secondary)' }
+                  { label: 'Arrears Balance', value: selectedStudent.balance, color: selectedStudent.balance > 0 ? 'var(--color-danger)' : 'var(--text-secondary)' }
                 ].map(({ label, value, color }) => (
                   <div key={label} className="glass-panel" style={{ padding: '0.85rem', textAlign: 'center' }}>
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{label}</span>
@@ -603,6 +642,36 @@ export default function Students() {
                   </div>
                 ))}
               </div>
+              
+              {/* Term Breakdown */}
+              {selectedStudent.termFeesList.length > 0 && (
+                <div>
+                  <h4 style={{ fontSize: '0.85rem', fontWeight: 600, borderBottom: '1px solid var(--border-color)', paddingBottom: '0.4rem', marginBottom: '0.6rem' }}>
+                    Term Obligations Breakdown
+                  </h4>
+                  <div style={{ maxHeight: '180px', overflowY: 'auto' }}>
+                    <table style={{ fontSize: '0.8rem' }}>
+                      <thead>
+                        <tr>
+                          <th>Term</th>
+                          <th style={{ textAlign: 'right' }}>Amount Due</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedStudent.termFeesList.map(fee => {
+                          const termName = termsList.find(t => t.id === fee.termId)?.name || 'Unknown Term';
+                          return (
+                            <tr key={fee.id}>
+                              <td style={{ whiteSpace: 'nowrap' }}>{termName}</td>
+                              <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>{formatCurrency(fee.amountDue)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* Payment Log */}
               <div>

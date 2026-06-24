@@ -20,7 +20,8 @@ import { db, getSetting } from './db';
 // ─── Tables that sync to Firestore ────────────────────────────────────────────
 const SYNC_TABLES = [
   'students', 'fee_structures', 'payments',
-  'staff', 'salary_payments', 'expenses', 'incomes'
+  'staff', 'salary_payments', 'expenses', 'incomes',
+  'terms', 'student_term_fees'
 ];
 
 // ─── Get this school's unique ID ──────────────────────────────────────────────

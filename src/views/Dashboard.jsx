@@ -15,7 +15,7 @@ import {
 export default function Dashboard() {
   // Pull data reactively
   const students = useLiveQuery(() => db.students.toArray()) || [];
-  const feeStructures = useLiveQuery(() => db.fee_structures.toArray()) || [];
+  const studentTermFees = useLiveQuery(() => db.student_term_fees.toArray()) || [];
   const payments = useLiveQuery(() => db.payments.toArray()) || [];
   const staff = useLiveQuery(() => db.staff.toArray()) || [];
   const salaryPayments = useLiveQuery(() => db.salary_payments.toArray()) || [];
@@ -24,15 +24,8 @@ export default function Dashboard() {
   const recentLogs = useLiveQuery(() => db.audit_logs.orderBy('id').reverse().limit(5).toArray()) || [];
 
   // Calculations
-  // 1. Expected Fee Revenue = sum of fee structures mapped to each student
-  let expectedFeeRevenue = 0;
-  students.forEach(student => {
-    const fs = feeStructures.find(f => f.id === student.feeStructureId);
-    if (fs) {
-      const adjustments = student.feeAdjustments || 0;
-      expectedFeeRevenue += Math.max(0, fs.totalAmount - adjustments);
-    }
-  });
+  // 1. Expected Fee Revenue = sum of all billed term fees
+  const expectedFeeRevenue = studentTermFees.reduce((acc, curr) => acc + curr.amountDue, 0);
 
   // 2. Fees Collected
   const totalFeesCollected = payments.reduce((acc, curr) => acc + curr.amount, 0);

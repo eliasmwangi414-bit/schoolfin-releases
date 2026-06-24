@@ -154,6 +154,65 @@ db.version(5).stores({
   }
 });
 
+// Version 6 — Term-based ledger system
+db.version(6).stores({
+  users: '++id, &username, role, createdAt',
+  students: '++id, &admissionNumber, fullName, parentContact, classGrade, feeStructureId, createdAt',
+  fee_structures: '++id, name, &grade, totalAmount, createdAt',
+  payments: '++id, studentId, termId, amount, date, method, receiptNumber, createdAt',
+  staff: '++id, fullName, role, salaryAmount, createdAt',
+  salary_payments: '++id, staffId, amount, date, month, year, createdAt',
+  expenses: '++id, category, amount, date, approvalStatus, createdAt',
+  incomes: '++id, source, category, amount, date, createdAt',
+  audit_logs: '++id, userId, username, action, entity, entityId, timestamp',
+  message_queue: '++id, type, recipient, status, createdAt',
+  settings: 'key',
+  terms: '++id, name, isLegacy, createdAt',
+  student_term_fees: '++id, studentId, termId, feeStructureId, originalAmount, feeAdjustments, amountDue, createdAt'
+}).upgrade(async tx => {
+  // 1. Create a Legacy Term
+  const legacyTermId = await tx.table('terms').add({
+    name: 'Term 1 (Legacy)',
+    isLegacy: true,
+    createdAt: new Date().toISOString()
+  });
+
+  // 2. Map existing students to the legacy term
+  const allStudents = await tx.table('students').toArray();
+  const allFeeStructures = await tx.table('fee_structures').toArray();
+  
+  for (const student of allStudents) {
+    if (!student.feeStructureId) continue;
+    const fs = allFeeStructures.find(f => f.id === student.feeStructureId);
+    if (!fs) continue;
+    
+    const baseDue = fs.totalAmount;
+    const adjustments = student.feeAdjustments || 0;
+    const amountDue = Math.max(0, baseDue - adjustments);
+    
+    await tx.table('student_term_fees').add({
+      studentId: student.id,
+      termId: legacyTermId,
+      feeStructureId: fs.id,
+      originalAmount: baseDue,
+      feeAdjustments: adjustments,
+      amountDue: amountDue,
+      createdAt: student.createdAt || new Date().toISOString()
+    });
+  }
+
+  // 3. Map existing payments to the legacy term
+  const allPayments = await tx.table('payments').toArray();
+  for (const p of allPayments) {
+    await tx.table('payments').update(p.id, { termId: legacyTermId });
+  }
+
+  // 4. Set the legacy term as the active term in settings
+  await tx.table('settings').put({ key: 'activeTermId', value: legacyTermId });
+  
+  console.log('v6 upgrade: Term-based ledger migration completed.');
+});
+
 // Settings Helpers
 export async function setSetting(key, value) {
   await db.settings.put({ key, value });
