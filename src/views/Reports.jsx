@@ -4,7 +4,7 @@ import { db } from '../db';
 import { useNotification } from '../App';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import { 
   FileText, 
   FileDown, 
@@ -292,7 +292,7 @@ export default function Reports() {
       });
     });
 
-    doc.autoTable({
+    autoTable(doc, {
       startY: 44,
       head: [currentReport.headers],
       body: tableBody,

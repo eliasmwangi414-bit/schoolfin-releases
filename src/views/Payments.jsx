@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, logAuditEvent } from '../db';
 import { useAuth, useNotification } from '../App';
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import { 
   Plus, 
   Search, 
@@ -60,7 +60,9 @@ export default function Payments() {
   // Calculate current balances to show in student selection dropdown
   const studentsWithBalance = students.map(student => {
     const fs = feeStructures.find(f => f.id === student.feeStructureId);
-    const totalDue = fs ? fs.totalAmount : 0;
+    const baseDue = fs ? fs.totalAmount : 0;
+    const adjustments = student.feeAdjustments || 0;
+    const totalDue = Math.max(0, baseDue - adjustments);
     const studentPayments = payments.filter(p => p.studentId === student.id);
     const totalPaid = studentPayments.reduce((sum, p) => sum + p.amount, 0);
     const balance = Math.max(0, totalDue - totalPaid);
@@ -81,7 +83,9 @@ export default function Payments() {
 
     const student = students.find(s => s.id === pay.studentId);
     const fs = student ? feeStructures.find(f => f.id === student.feeStructureId) : null;
-    const totalDue = fs ? fs.totalAmount : 0;
+    const baseDue = fs ? fs.totalAmount : 0;
+    const adjustments = student ? (student.feeAdjustments || 0) : 0;
+    const totalDue = Math.max(0, baseDue - adjustments);
     const studentPayments = payments.filter(p => p.studentId === pay.studentId && new Date(p.date) <= new Date(pay.date));
     const totalPaidToDate = studentPayments.reduce((sum, p) => sum + p.amount, 0);
     const remainingBalance = Math.max(0, totalDue - totalPaidToDate);
@@ -122,7 +126,7 @@ export default function Payments() {
     doc.text(`Fee Plan: ${fs ? fs.name : 'N/A'}`, 14, 72);
 
     // Receipt Payment Details Table
-    doc.autoTable({
+    autoTable(doc, {
       startY: 82,
       head: [['Description', 'Amount (KES)']],
       body: [
