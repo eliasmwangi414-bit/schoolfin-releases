@@ -76,14 +76,28 @@ function setupAutoUpdater() {
     }
   });
 
+  autoUpdater.on('update-not-available', () => {
+    if (mainWindow) {
+      mainWindow.webContents.send('update-not-available');
+    }
+  });
+
   autoUpdater.on('error', (err) => {
     console.warn('Auto-update error:', err.message);
+    if (mainWindow) {
+      mainWindow.webContents.send('update-error', err.message);
+    }
   });
 }
 
 // IPC: renderer can trigger install-and-restart
 ipcMain.on('install-update', () => {
   if (autoUpdater) autoUpdater.quitAndInstall(false, true);
+});
+
+// IPC: renderer can trigger manual update check
+ipcMain.on('check-for-updates', () => {
+  if (autoUpdater) autoUpdater.checkForUpdates();
 });
 
 // IPC: renderer can request current app version

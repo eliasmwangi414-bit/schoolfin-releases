@@ -104,12 +104,25 @@ export default function App() {
   // Auto-update IPC listeners (only available in Electron)
   useEffect(() => {
     if (!window.electronAPI) return;
+    
     window.electronAPI.onUpdateDownloading(info =>
       setUpdateInfo({ version: info.version, status: 'downloading' })
     );
     window.electronAPI.onUpdateReady(info =>
       setUpdateInfo({ version: info.version, status: 'ready' })
     );
+    window.electronAPI.onUpdateNotAvailable(() => {
+      setUpdateInfo(null);
+      const id = Date.now();
+      setToasts(prev => [...prev, { id, message: 'You are on the latest version.', type: 'success' }]);
+      setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
+    });
+    window.electronAPI.onUpdateError(err => {
+      setUpdateInfo(null);
+      const id = Date.now();
+      setToasts(prev => [...prev, { id, message: `Update check failed.`, type: 'danger' }]);
+      setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
+    });
   }, []);
 
   const login = (userData) => {

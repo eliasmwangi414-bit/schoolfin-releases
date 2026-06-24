@@ -178,7 +178,12 @@ export default function Settings() {
   };
 
   // Update system states
-  const APP_VERSION = '1.0.0';
+  const [appVersion, setAppVersion] = useState('1.0.0');
+  useEffect(() => {
+    if (window.electronAPI) {
+      window.electronAPI.getVersion().then(v => setAppVersion(v)).catch(() => {});
+    }
+  }, []);
   const APP_RELEASE_DATE = '2026-06-08';
   const [updateStatus, setUpdateStatus] = useState('idle');
   const [onlineVersion, setOnlineVersion] = useState(null);
@@ -317,23 +322,12 @@ export default function Settings() {
   };
 
   const handleCheckForUpdates = async () => {
-    setUpdateStatus('checking');
-    try {
-      const response = await fetch(`/version.json?t=${Date.now()}`);
-      if (!response.ok) throw new Error('Failed to query update registry');
-      const data = await response.json();
-      
-      setOnlineVersion(data);
-      if (data.version !== APP_VERSION) {
-        setUpdateStatus('available');
-      } else {
-        setUpdateStatus('up-to-date');
-      }
-    } catch (err) {
-      console.error(err);
-      setUpdateStatus('error');
-      showNotification('Could not reach the update server', 'danger');
+    if (!window.electronAPI) {
+      showNotification('Auto-update is only available in the desktop app.', 'warning');
+      return;
     }
+    setUpdateStatus('checking');
+    window.electronAPI.checkForUpdates();
   };
 
   const handleInstallUpdate = async () => {
@@ -545,7 +539,7 @@ export default function Settings() {
 
       {activeSubTab === 'updates' && (
         <div className="glass-panel" style={{ padding: '1.5rem' }}>
-          <h3>System Version {APP_VERSION}</h3>
+          <h3>System Version {appVersion}</h3>
           <button className="btn btn-primary" onClick={handleCheckForUpdates}>Check Online</button>
           {updateStatus === 'available' && <button className="btn btn-success" onClick={handleInstallUpdate}>Update Now</button>}
         </div>
